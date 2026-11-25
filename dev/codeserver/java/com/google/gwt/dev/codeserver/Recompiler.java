@@ -22,6 +22,7 @@ import com.google.gwt.core.ext.UnableToCompleteException;
 import com.google.gwt.core.ext.linker.impl.PropertiesUtil;
 import com.google.gwt.core.linker.CrossSiteIframeLinker;
 import com.google.gwt.core.linker.IFrameLinker;
+import com.google.gwt.core.linker.SupportsSuperDevMode;
 import com.google.gwt.dev.Compiler;
 import com.google.gwt.dev.CompilerContext;
 import com.google.gwt.dev.CompilerOptions;
@@ -468,9 +469,9 @@ public class Recompiler {
 
     // Check that we have a compatible linker.
     Class<? extends Linker> linker = moduleDef.getActivePrimaryLinker();
-    if (!CrossSiteIframeLinker.class.isAssignableFrom(linker)) {
+    if (!SupportsSuperDevMode.class.isAssignableFrom(linker)) {
       logger.log(TreeLogger.ERROR,
-          "linkers other than CrossSiteIFrameLinker aren't supported. Found: " + linker.getName());
+          "linkers that don't implement SupportsSuperDevMode can't be used. Found: " + linker.getName());
       throw new UnableToCompleteException();
     }
 

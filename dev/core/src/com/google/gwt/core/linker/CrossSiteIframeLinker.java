@@ -53,7 +53,7 @@ import java.util.SortedSet;
  */
 @LinkerOrder(Order.PRIMARY)
 @Shardable
-public class CrossSiteIframeLinker extends SelectionScriptLinker {
+public class CrossSiteIframeLinker extends SelectionScriptLinker implements SupportsSuperDevMode {
   /**
    * A configuration property that can be used to have the linker ignore the
    * script tags in gwt.xml rather than fail to compile if they are present.

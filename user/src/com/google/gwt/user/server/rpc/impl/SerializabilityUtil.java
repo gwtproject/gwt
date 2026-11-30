@@ -26,8 +26,10 @@ import com.google.gwt.user.server.rpc.ServerCustomFieldSerializer;
 
 import java.io.UnsupportedEncodingException;
 import java.lang.annotation.Annotation;
+import java.lang.reflect.AccessibleObject;
 import java.lang.reflect.Field;
 import java.lang.reflect.GenericArrayType;
+import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
@@ -471,6 +473,27 @@ public class SerializabilityUtil {
    */
   public static void resolveTypes(Type methodType, DequeMap<TypeVariable<?>, Type> resolvedTypes) {
     SerializabilityUtil.resolveTypesWorker(methodType, resolvedTypes, true);
+  }
+
+  /**
+   * Makes a field, method or constructor accessible. When
+   * {@link AccessibleObject#setAccessible(boolean)} fails, as on Java 16 and
+   * later for the members of JDK classes whose packages are not opened (for
+   * example {@code Throwable.detailMessage}), this tries Burningwave Reflection
+   * ({@code org.burningwave:reflection}) if it is in the class path together
+   * with ToolFactory JVM Driver ({@code io.github.toolfactory:jvm-driver}). Both
+   * are accessed through reflection, so GWT does not depend on them.
+   *
+   * @param member the member to make accessible
+   */
+  public static void setAccessible(AccessibleObject member) {
+    try {
+      member.setAccessible(true);
+    } catch (RuntimeException e) {
+      if (!BurningwaveReflection.setAccessible(member)) {
+        throw e;
+      }
+    }
   }
 
   /**
@@ -1030,6 +1053,46 @@ public class SerializabilityUtil {
       Type[] interfaceTypes = classType.getGenericInterfaces();
       for (Type interfaceType : interfaceTypes) {
         SerializabilityUtil.resolveTypesWorker(interfaceType, resolvedTypes, addTypes);
+      }
+    }
+  }
+
+  /**
+   * Accesses Burningwave Reflection through reflection, if it is available.
+   */
+  private static class BurningwaveReflection {
+    private static final Object FACADE;
+    private static final Method SET_ACCESSIBLE;
+
+    static {
+      Object facade = null;
+      Method setAccessible = null;
+      try {
+        Class<?> facadeClass = Class.forName("org.burningwave.reflection.Facade", true,
+            SerializabilityUtil.class.getClassLoader());
+        Object instance = facadeClass.getField("INSTANCE").get(null);
+        // the driver is null when ToolFactory JVM Driver is not available
+        if (facadeClass.getMethod("getDriver").invoke(instance) != null) {
+          setAccessible = facadeClass.getMethod("setAccessible", AccessibleObject.class,
+              boolean.class);
+          facade = instance;
+        }
+      } catch (Throwable t) {
+        // Burningwave Reflection is not available
+      }
+      FACADE = facade;
+      SET_ACCESSIBLE = setAccessible;
+    }
+
+    static boolean setAccessible(AccessibleObject member) {
+      if (FACADE == null) {
+        return false;
+      }
+      try {
+        SET_ACCESSIBLE.invoke(FACADE, member, Boolean.TRUE);
+        return true;
+      } catch (Throwable t) {
+        return false;
       }
     }
   }

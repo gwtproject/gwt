@@ -806,7 +806,7 @@ public final class ServerSerializationStreamReader extends AbstractSerialization
             String fieldName = (String) ois.readObject();
             Object fieldValue = ois.readObject();
             Field field = instanceClass.getDeclaredField(fieldName);
-            field.setAccessible(true);
+            SerializabilityUtil.setAccessible(field);
             field.set(instance, fieldValue);
           }
         }
@@ -848,7 +848,7 @@ public final class ServerSerializationStreamReader extends AbstractSerialization
             || Modifier.isFinal(declField.getModifiers());
         if (needsAccessOverride) {
           // Override access restrictions
-          declField.setAccessible(true);
+          SerializabilityUtil.setAccessible(declField);
         }
 
         declField.set(instance, value);
@@ -1104,7 +1104,7 @@ public final class ServerSerializationStreamReader extends AbstractSerialization
       return enumConstants[ordinal];
     } else {
       Constructor<?> constructor = instanceClass.getDeclaredConstructor();
-      constructor.setAccessible(true);
+      SerializabilityUtil.setAccessible(constructor);
       return constructor.newInstance();
     }
   }

@@ -753,7 +753,7 @@ public final class ServerSerializationStreamWriter extends
         oos.writeInt(serverFields.size());
         for (Field f : serverFields) {
           oos.writeObject(f.getName());
-          f.setAccessible(true);
+          SerializabilityUtil.setAccessible(f);
           Object fieldData = f.get(instance);
           oos.writeObject(fieldData);
         }
@@ -781,7 +781,7 @@ public final class ServerSerializationStreamWriter extends
           && !Modifier.isPublic(declField.getModifiers());
       if (needsAccessOverride) {
         // Override the access restrictions
-        declField.setAccessible(true);
+        SerializabilityUtil.setAccessible(declField);
       }
 
       Object value;

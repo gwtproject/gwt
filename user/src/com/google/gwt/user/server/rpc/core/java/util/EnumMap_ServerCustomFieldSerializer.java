@@ -22,6 +22,7 @@ import com.google.gwt.user.client.rpc.core.java.util.EnumMap_CustomFieldSerializ
 import com.google.gwt.user.client.rpc.core.java.util.Map_CustomFieldSerializerBase;
 import com.google.gwt.user.server.rpc.ServerCustomFieldSerializer;
 import com.google.gwt.user.server.rpc.impl.DequeMap;
+import com.google.gwt.user.server.rpc.impl.SerializabilityUtil;
 import com.google.gwt.user.server.rpc.impl.ServerSerializationStreamReader;
 
 import java.lang.reflect.Array;
@@ -98,7 +99,7 @@ public final class EnumMap_ServerCustomFieldSerializer extends ServerCustomField
        Object keyUniverse = null;
        try {
          keyUniverseField = c.getDeclaredField("keyUniverse");
-         keyUniverseField.setAccessible(true);
+         SerializabilityUtil.setAccessible(keyUniverseField);
          keyUniverse = keyUniverseField.get(instance);
        } catch (Exception e) {
          throw new SerializationException(e);

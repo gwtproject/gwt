@@ -60,7 +60,9 @@ public final class ClientSerializationStreamReader extends
      */
     if (readVersion(encoded) < SERIALIZATION_STREAM_JSON_VERSION) {
       // Versions prior to 8 uses almost JSON with Javascript is special cases; e.g., using ].concat([,
-      // non-stringified NaN/Infinity or ''+'' concatenated strings.
+      // non-stringified NaN/Infinity or ''+'' concatenated strings. Servers only send these when
+      // explicitly configured with -Dgwt.rpc.version=7 or lower; this path needs a Content
+      // Security Policy that allows 'unsafe-eval'. Version 8 payloads are always plain JSON.
       results = eval(encoded);
     } else {
       results = JsonUtils.safeEval(encoded);

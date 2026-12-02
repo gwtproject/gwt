@@ -44,33 +44,56 @@ public final class ServerSerializationStreamWriter extends
 
   /**
    * Builds a string that evaluates into an array containing the given elements.
-   * This class exists to work around a bug in IE6/7 that limits the size of
-   * array literals.
+   * <p>
+   * For legacy (pre-JSON, version 7 and older) payloads, this class splits long arrays into
+   * {@code [...].concat([...])} expressions and long strings into {@code "..." + "..."}
+   * expressions, to work around a bug in IE6/7 that limits the size of array literals and a
+   * Rhino parser limit on string node length. Such output is JavaScript rather than JSON, and
+   * can only be decoded with {@code eval()}.
+   * <p>
+   * Arrays created with {@link #forJson(int)} never do this, so their output is always valid
+   * JSON that clients can decode with {@code JSON.parse()}.
    */
   public static class LengthConstrainedArray {
     public static final int MAXIMUM_ARRAY_LENGTH_DEFAULT = 1 << 15;
     private static final String POSTLUDE = "])";
     private static final String PRELUDE = "].concat([";
 
+    /**
+     * Creates an array whose output is always valid JSON: no {@code concat()} chunking and no
+     * string node splitting, regardless of the payload size.
+     */
+    static LengthConstrainedArray forJson(int capacityGuess) {
+      return new LengthConstrainedArray(capacityGuess, false);
+    }
+
     private final StringBuffer buffer;
-    private final int maximumArrayLength = Integer.getInteger("gwt.rpc.maxPayloadChunkSize",
-            MAXIMUM_ARRAY_LENGTH_DEFAULT);
+    private final boolean constrained;
+    private final int maximumArrayLength;
     private int count = 0;
     private boolean needsComma = false;
     private int total = 0;
     private boolean javascript = false;
 
     public LengthConstrainedArray() {
-      buffer = new StringBuffer();
+      this(16);
     }
 
     public LengthConstrainedArray(int capacityGuess) {
+      this(capacityGuess, true);
+    }
+
+    private LengthConstrainedArray(int capacityGuess, boolean constrained) {
       buffer = new StringBuffer(capacityGuess);
+      this.constrained = constrained;
+      this.maximumArrayLength = constrained
+          ? Integer.getInteger("gwt.rpc.maxPayloadChunkSize", MAXIMUM_ARRAY_LENGTH_DEFAULT)
+          : Integer.MAX_VALUE;
     }
 
     public void addToken(CharSequence token) {
       total++;
-      if (count++ == maximumArrayLength) {
+      if (constrained && count++ == maximumArrayLength) {
         if (total == maximumArrayLength + 1) {
           buffer.append(PRELUDE);
           javascript = true;
@@ -91,7 +114,7 @@ public final class ServerSerializationStreamWriter extends
     }
 
     public void addEscapedToken(String token) {
-      addToken(escapeString(token, true, this));
+      addToken(escapeString(token, constrained, this));
     }
 
     public void addToken(int i) {
@@ -108,7 +131,7 @@ public final class ServerSerializationStreamWriter extends
 
     @Override
     public String toString() {
-      if (total > maximumArrayLength) {
+      if (constrained && total > maximumArrayLength) {
         return "[" + buffer.toString() + POSTLUDE;
       } else {
         return "[" + buffer.toString() + "]";
@@ -611,9 +634,12 @@ public final class ServerSerializationStreamWriter extends
   }
 
   /**
-   * Build an array of JavaScript string literals that can be decoded by the
-   * client via the eval function.
-   * 
+   * Build the encoded payload array.
+   * <p>
+   * For version {@link #SERIALIZATION_STREAM_JSON_VERSION} and later, the result is always valid
+   * JSON, which the client decodes with {@code JSON.parse()}. Older versions may produce
+   * JavaScript expressions that the client has to decode with {@code eval()}.
+   * <p>
    * NOTE: We build the array in reverse so the client can simply use the pop
    * function to remove the next item from the list.
    */
@@ -623,11 +649,15 @@ public final class ServerSerializationStreamWriter extends
     // We take a guess at how big to make to buffer to avoid numerous resizes.
     //
     int capacityGuess = 2 * tokenListCharCount + 2 * tokenList.size();
-    LengthConstrainedArray stream = new LengthConstrainedArray(capacityGuess);
+    boolean json = getVersion() >= SERIALIZATION_STREAM_JSON_VERSION;
+    LengthConstrainedArray stream = json
+        ? LengthConstrainedArray.forJson(capacityGuess)
+        : new LengthConstrainedArray(capacityGuess);
     writePayload(stream);
-    writeStringTable(stream);
+    writeStringTable(stream, json);
     writeHeader(stream);
 
+    assert !(json && stream.isJavaScript()) : "JSON RPC payload must not contain JavaScript";
     return stream.toString();
   }
   
@@ -866,12 +896,7 @@ public final class ServerSerializationStreamWriter extends
    */
   private void writeHeader(LengthConstrainedArray stream) {
     stream.addToken(getFlags());
-    if (stream.isJavaScript() && getVersion() >= SERIALIZATION_STREAM_JSON_VERSION) {
-      // Ensure we are not using the JSON supported version if stream is Javascript instead of JSON
-      stream.addToken(SERIALIZATION_STREAM_JSON_VERSION - 1);
-    } else {
-      stream.addToken(getVersion());
-    }
+    stream.addToken(getVersion());
   }
 
   private void writePayload(LengthConstrainedArray stream) {
@@ -881,8 +906,9 @@ public final class ServerSerializationStreamWriter extends
     }
   }
 
-  private void writeStringTable(LengthConstrainedArray stream) {
-    LengthConstrainedArray tableStream = new LengthConstrainedArray();
+  private void writeStringTable(LengthConstrainedArray stream, boolean json) {
+    LengthConstrainedArray tableStream =
+        json ? LengthConstrainedArray.forJson(16) : new LengthConstrainedArray();
     for (String s : getStringTable()) {
       tableStream.addEscapedToken(s);
     }

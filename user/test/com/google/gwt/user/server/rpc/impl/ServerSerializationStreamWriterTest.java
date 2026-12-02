@@ -16,7 +16,11 @@
 
 package com.google.gwt.user.server.rpc.impl;
 
+import com.google.gwt.dev.json.JsonArray;
+
 import junit.framework.TestCase;
+
+import java.io.StringReader;
 
 /**
  * Tests {@link ServerSerializationStreamWriter}.
@@ -122,28 +126,101 @@ public class ServerSerializationStreamWriterTest extends TestCase {
     assertEquals("[\"NaN\",\"Infinity\",\"-Infinity\",[],0,8]", writer.toString());
   }
 
-  public void testVersion8Fallbacks() {
-    StringBuilder longString = new StringBuilder(66000);
-    for (int i = 0; i < 660000; i++) {
-      longString.append("a");
-    }
+  public void testVersion8LongStringIsJson() throws Exception {
+    String longString = repeat('a', 660000);
 
-    // Fallbacks to 7 if string gets concatenated
+    // A version 8 payload stays version 8 (and valid JSON) however long its strings are.
     ServerSerializationStreamWriter writer = new ServerSerializationStreamWriter(null, 8);
-    writer.writeString(longString.toString());
+    writer.writeString(longString);
     String encoded = writer.toString();
-    assertEquals("7", encoded.substring(encoded.lastIndexOf(",") + 1, encoded.lastIndexOf("]")));
+    assertEquals("8", readVersion(encoded));
+    assertFalse(encoded.contains("\"+\""));
 
-    // Fallbacks to 7 if array size reached maximum
-    int maxArrayLength =
+    JsonArray payload = parseStrictJson(encoded);
+    JsonArray stringTable = payload.get(payload.getLength() - 3).asArray();
+    assertEquals(longString, stringTable.get(0).asString().getString());
+  }
+
+  public void testVersion8LargeArrayIsJson() throws Exception {
+    int length =
         ServerSerializationStreamWriter.LengthConstrainedArray.MAXIMUM_ARRAY_LENGTH_DEFAULT + 100;
-    writer = new ServerSerializationStreamWriter(null, 8);
-    for (int i = 0; i < maxArrayLength; i++) {
+
+    // A version 8 payload stays version 8 (and valid JSON) however many tokens it has.
+    ServerSerializationStreamWriter writer = new ServerSerializationStreamWriter(null, 8);
+    for (int i = 0; i < length; i++) {
       writer.writeInt(i);
     }
+    String encoded = writer.toString();
+    assertEquals("8", readVersion(encoded));
+    assertFalse(encoded.contains("concat"));
 
+    // payload tokens + string table + flags + version
+    assertEquals(length + 3, parseStrictJson(encoded).getLength());
+  }
+
+  public void testVersion8IgnoresLegacyChunkSizeProperties() throws Exception {
+    // The chunking system properties only apply to legacy (pre-JSON) payloads.
+    String oldChunkSize = System.setProperty("gwt.rpc.maxPayloadChunkSize", "2");
+    try {
+      ServerSerializationStreamWriter writer = new ServerSerializationStreamWriter(null, 8);
+      for (int i = 0; i < 10; i++) {
+        writer.writeString("s" + i);
+      }
+      String encoded = writer.toString();
+      assertFalse(encoded.contains("concat"));
+      parseStrictJson(encoded);
+
+      // Version 7 still honors the property.
+      writer = new ServerSerializationStreamWriter(null, 7);
+      for (int i = 0; i < 10; i++) {
+        writer.writeString("s" + i);
+      }
+      assertTrue(writer.toString().contains("].concat(["));
+    } finally {
+      if (oldChunkSize == null) {
+        System.clearProperty("gwt.rpc.maxPayloadChunkSize");
+      } else {
+        System.setProperty("gwt.rpc.maxPayloadChunkSize", oldChunkSize);
+      }
+    }
+  }
+
+  public void testVersion7LegacyFormatUnchanged() {
+    // Legacy clients and servers configured with -Dgwt.rpc.version=7 keep the old encoding.
+    ServerSerializationStreamWriter writer = new ServerSerializationStreamWriter(null, 7);
+    writer.writeString(repeat('a', 0xFFFF + 10));
+    String encoded = writer.toString();
+    assertEquals("7", readVersion(encoded));
+    assertTrue(encoded.contains("\"+\""));
+
+    int length =
+        ServerSerializationStreamWriter.LengthConstrainedArray.MAXIMUM_ARRAY_LENGTH_DEFAULT + 100;
+    writer = new ServerSerializationStreamWriter(null, 7);
+    for (int i = 0; i < length; i++) {
+      writer.writeInt(i);
+    }
     encoded = writer.toString();
-    assertEquals("7", encoded.substring(encoded.lastIndexOf(",") + 1, encoded.lastIndexOf("]")));
+    assertEquals("7", readVersion(encoded));
+    assertTrue(encoded.contains("].concat(["));
+  }
+
+  private static JsonArray parseStrictJson(String encoded) throws Exception {
+    StringReader reader = new StringReader(encoded);
+    JsonArray array = JsonArray.parse(reader);
+    assertEquals("trailing data after JSON payload", -1, reader.read());
+    return array;
+  }
+
+  private static String readVersion(String encoded) {
+    return encoded.substring(encoded.lastIndexOf(",") + 1, encoded.lastIndexOf("]"));
+  }
+
+  private static String repeat(char c, int count) {
+    StringBuilder builder = new StringBuilder(count);
+    for (int i = 0; i < count; i++) {
+      builder.append(c);
+    }
+    return builder.toString();
   }
 
 }

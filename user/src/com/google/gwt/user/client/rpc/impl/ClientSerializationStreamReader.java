@@ -35,10 +35,14 @@ import com.google.gwt.dev.js.ast.JsStringLiteral;
 import com.google.gwt.dev.js.ast.JsUnaryOperator;
 import com.google.gwt.dev.js.ast.JsValueLiteral;
 import com.google.gwt.dev.js.ast.JsVisitor;
+import com.google.gwt.dev.json.JsonArray;
+import com.google.gwt.dev.json.JsonException;
+import com.google.gwt.dev.json.JsonValue;
 import com.google.gwt.user.client.rpc.IncompatibleRemoteServiceException;
 import com.google.gwt.user.client.rpc.SerializationException;
 import com.google.gwt.user.server.Base64Utils;
 
+import java.io.IOException;
 import java.io.StringReader;
 import java.util.ArrayList;
 import java.util.List;
@@ -72,13 +76,62 @@ public final class ClientSerializationStreamReader extends
    * requires multiple round-trips between devmode and the JSVM for every single element in the
    * payload. This can require several seconds to decode a single RPC payload. The RpcDecoder
    * operates by doing a limited JS parse on the payload within the devmode VM using Rhino,
-   * avoiding the cross-process RPCs.  
-   * <p> 
+   * avoiding the cross-process RPCs.
+   * <p>
+   * Payloads of version {@link AbstractSerializationStream#SERIALIZATION_STREAM_JSON_VERSION}
+   * and later are plain JSON, and are decoded with a JSON parser instead (see
+   * {@link #decodeJson(String)}), which has no string length limit.
    */
   private static class RpcDecoder extends JsVisitor {
 
     private static final String JS_INFINITY_LITERAL = "Infinity";
     private static final String JS_NAN_LITERAL = "NaN";
+
+    /**
+     * Decodes a JSON (version 8 and later) payload. Anything that is not strict JSON, such as
+     * the {@code concat()} or string concatenation expressions of older payload versions, is
+     * rejected.
+     */
+    static RpcDecoder decodeJson(String encoded) throws IOException, JsonException {
+      StringReader reader = new StringReader(encoded);
+      JsonArray payload = JsonArray.parse(reader);
+      for (int c = reader.read(); c != -1; c = reader.read()) {
+        if (!Character.isWhitespace(c)) {
+          throw new JsonException("Unexpected data after the RPC payload array");
+        }
+      }
+
+      RpcDecoder decoder = new RpcDecoder();
+      for (int i = 0, n = payload.getLength(); i < n; i++) {
+        JsonValue value = payload.get(i);
+        if (value.isArray()) {
+          if (decoder.state != State.EXPECTING_PAYLOAD_BEGIN) {
+            throw new JsonException("Unexpected array in RPC payload. The string table has "
+                + "already been read.");
+          }
+          decoder.state = State.EXPECTING_END;
+          JsonArray table = value.asArray();
+          for (int j = 0, m = table.getLength(); j < m; j++) {
+            JsonValue entry = table.get(j);
+            if (!entry.isString()) {
+              throw new JsonException("Unexpected non-string value in RPC string table");
+            }
+            decoder.stringTable.add(entry.asString().getString());
+          }
+        } else if (value.isNumber()) {
+          decoder.values.add(
+              new JsNumberLiteral(SourceOrigin.UNKNOWN, value.asNumber().getDecimal()));
+        } else if (value.isString()) {
+          decoder.values.add(
+              new JsStringLiteral(SourceOrigin.UNKNOWN, value.asString().getString()));
+        } else if (value.isBoolean()) {
+          decoder.values.add(JsBooleanLiteral.get(value.asBoolean().getBoolean()));
+        } else {
+          throw new JsonException("Unexpected value in RPC payload");
+        }
+      }
+      return decoder;
+    }
 
     enum State {
       EXPECTING_PAYLOAD_BEGIN,
@@ -311,14 +364,18 @@ public final class ClientSerializationStreamReader extends
   @Override
   public void prepareToRead(String encoded) throws SerializationException {
     try {
-      List<JsStatement> stmts = JsParser.parse(SourceOrigin.UNKNOWN, JsRootScope.INSTANCE,
-          new StringReader(encoded));
-      ArrayConcatEvaler arrayConcatEvaler = new ArrayConcatEvaler();
-      arrayConcatEvaler.acceptList(stmts);
-      StringConcatEvaler stringConcatEvaler = new StringConcatEvaler();
-      stringConcatEvaler.acceptList(stmts);
-      decoder = new RpcDecoder();
-      decoder.acceptList(stmts);
+      if (readVersion(encoded) >= SERIALIZATION_STREAM_JSON_VERSION) {
+        decoder = RpcDecoder.decodeJson(encoded);
+      } else {
+        List<JsStatement> stmts = JsParser.parse(SourceOrigin.UNKNOWN, JsRootScope.INSTANCE,
+            new StringReader(encoded));
+        ArrayConcatEvaler arrayConcatEvaler = new ArrayConcatEvaler();
+        arrayConcatEvaler.acceptList(stmts);
+        StringConcatEvaler stringConcatEvaler = new StringConcatEvaler();
+        stringConcatEvaler.acceptList(stmts);
+        decoder = new RpcDecoder();
+        decoder.acceptList(stmts);
+      }
     } catch (Exception e) {
       throw new SerializationException("Failed to parse RPC payload", e);
     }
@@ -413,5 +470,19 @@ public final class ClientSerializationStreamReader extends
   protected String getString(int index) {
     // index is 1-based
     return index > 0 ? decoder.getStringTable().get(index - 1) : null;
-  }  
+  }
+
+  /**
+   * Reads the protocol version, which is the last element of the payload, before the payload is
+   * parsed, so that the right parser can be chosen. Mirrors the webmode implementation.
+   */
+  private static int readVersion(String encoded) {
+    String versionStr =
+        encoded.substring(encoded.lastIndexOf(",") + 1, encoded.lastIndexOf("]"));
+    int pos = versionStr.lastIndexOf("[");
+    if (pos >= 0) {
+      versionStr = versionStr.substring(pos + 1);
+    }
+    return Integer.parseInt(versionStr.trim());
+  }
 }

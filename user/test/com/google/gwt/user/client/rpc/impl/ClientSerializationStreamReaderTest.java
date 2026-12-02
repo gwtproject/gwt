@@ -128,5 +128,107 @@ public class ClientSerializationStreamReaderTest extends TestCase {
 
     assertEquals(node1Builder.toString() + node2Builder.toString(), reader.readString());
   }
+
+  public void testReadJson() throws SerializationException {
+    ClientSerializationStreamReader reader = new ClientSerializationStreamReader(null);
+
+    reader.prepareToRead("["
+        + "\"NaN\","  // a non-finite double, stringified in JSON payloads
+        + "true,"  // a boolean
+        + "-3.5,"  // a double
+        + "\"AAAAAAAAAAB\","  // a long
+        + "1,"  // String table index: "one"
+        + "2,"  // String table index: "two "
+        + "[\"one\",\"two\\u2028\"],"
+        + "0,"  // flags
+        + AbstractSerializationStream.SERIALIZATION_STREAM_JSON_VERSION  // version
+        + "]");
+
+    assertEquals("two ", reader.readString());
+    assertEquals("one", reader.readString());
+    assertEquals(1L, reader.readLong());
+    assertEquals(-3.5, reader.readDouble());
+    assertTrue(reader.readBoolean());
+    assertTrue(Double.isNaN(reader.readDouble()));
+  }
+
+  /*
+   * JSON payloads are not parsed by Rhino, so the 64KB string node limit (and with it the need
+   * for the server to split strings into JavaScript concatenations) does not apply.
+   */
+  public void testReadJson_stringOver64KB() throws SerializationException {
+    ClientSerializationStreamReader reader = new ClientSerializationStreamReader(null);
+
+    StringBuilder builder = new StringBuilder();
+    for (int i = 0; i < 0xFFFF * 4; i++) {
+      builder.append((char) ('a' + (i % 26)));
+    }
+
+    reader.prepareToRead("["
+        + "1,"  // String table index
+        + "[\"" + builder.toString() + "\"],"
+        + "0,"  // flags
+        + AbstractSerializationStream.SERIALIZATION_STREAM_JSON_VERSION  // version
+        + "]");
+
+    assertEquals(builder.toString(), reader.readString());
+  }
+
+  public void testReadJson_rejectsJavaScript() {
+    String[] notJson = {
+        // array concat
+        "[1].concat([[\"one\"],0," + AbstractSerializationStream.SERIALIZATION_STREAM_JSON_VERSION
+            + "])",
+        // string concat
+        "[1,[\"o\"+\"ne\"],0," + AbstractSerializationStream.SERIALIZATION_STREAM_JSON_VERSION
+            + "]",
+        // function call after the payload
+        "[1,[\"one\"],0," + AbstractSerializationStream.SERIALIZATION_STREAM_JSON_VERSION
+            + "];alert(1)//]",
+        // second string table
+        "[[\"x\"],1,[\"one\"],0," + AbstractSerializationStream.SERIALIZATION_STREAM_JSON_VERSION
+            + "]",
+    };
+    for (String payload : notJson) {
+      ClientSerializationStreamReader reader = new ClientSerializationStreamReader(null);
+      try {
+        reader.prepareToRead(payload);
+        fail("Expected SerializationException for " + payload);
+      } catch (SerializationException e) {
+        // Expected.
+      }
+    }
+  }
+
+  public void testReadJson_roundTripFromServerWriter() throws SerializationException {
+    com.google.gwt.user.server.rpc.impl.ServerSerializationStreamWriter writer =
+        new com.google.gwt.user.server.rpc.impl.ServerSerializationStreamWriter(null,
+            AbstractSerializationStream.SERIALIZATION_STREAM_JSON_VERSION);
+    StringBuilder longString = new StringBuilder();
+    for (int i = 0; i < 0xFFFF + 0xFF; i++) {
+      longString.append(i % 2 == 0 ? '‑' : (char) 0x08);
+    }
+    int count =
+        com.google.gwt.user.server.rpc.impl.ServerSerializationStreamWriter
+            .LengthConstrainedArray.MAXIMUM_ARRAY_LENGTH_DEFAULT + 10;
+    for (int i = 0; i < count; i++) {
+      writer.writeInt(i);
+    }
+    writer.writeString(longString.toString());
+    writer.writeDouble(Double.NEGATIVE_INFINITY);
+    writer.writeLong(Long.MIN_VALUE);
+
+    ClientSerializationStreamReader reader = new ClientSerializationStreamReader(null);
+    reader.prepareToRead(writer.toString());
+
+    assertEquals(AbstractSerializationStream.SERIALIZATION_STREAM_JSON_VERSION,
+        reader.getVersion());
+    for (int i = 0; i < count; i++) {
+      assertEquals(i, reader.readInt());
+    }
+    assertEquals(longString.toString(), reader.readString());
+    assertEquals(Double.NEGATIVE_INFINITY, reader.readDouble());
+    assertEquals(Long.MIN_VALUE, reader.readLong());
+  }
 }
 

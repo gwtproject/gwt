@@ -745,6 +745,33 @@ public class RPCTest extends TestCase {
   }
 
   /**
+   * Responses use the JSON protocol version by default, so that clients never need to
+   * {@code eval()} them; older versions are still available on request.
+   */
+  public void testEncodeResponseDefaultsToJsonVersion() throws Exception {
+    String oldVersion = System.clearProperty("gwt.rpc.version");
+    try {
+      assertEquals(AbstractSerializationStream.SERIALIZATION_STREAM_JSON_VERSION,
+          RPC.getRpcVersion());
+      String response = RPC.encodeResponseForSuccess(A.class.getMethod("method2"), 1);
+      assertTrue(response, response.startsWith("//OK["));
+      assertTrue(response, response.endsWith(
+          "," + AbstractSerializationStream.SERIALIZATION_STREAM_JSON_VERSION + "]"));
+
+      System.setProperty("gwt.rpc.version",
+          String.valueOf(AbstractSerializationStream.SERIALIZATION_STREAM_VERSION));
+      assertEquals(AbstractSerializationStream.SERIALIZATION_STREAM_VERSION,
+          RPC.getRpcVersion());
+    } finally {
+      if (oldVersion == null) {
+        System.clearProperty("gwt.rpc.version");
+      } else {
+        System.setProperty("gwt.rpc.version", oldVersion);
+      }
+    }
+  }
+
+  /**
    * Tests for {@link RPC#invokeAndEncodeResponse(Object, Method, Object[])}.
    * 
    * Cases:

@@ -60,6 +60,15 @@ public final class ReflectiveParser {
         saxParserFactory = SAXParserFactory.newInstance();
         saxParserFactory.setFeature(
             "http://apache.org/xml/features/nonvalidating/load-external-dtd", false);
+        // Do not resolve external entities. Module files are loaded from the
+        // classpath, including dependency jars, so a malicious .gwt.xml must
+        // not be able to make the build host read local files or fetch URLs
+        // (XXE). The DOCTYPE itself stays allowed because legitimate
+        // .gwt.xml files declare one.
+        saxParserFactory.setFeature(
+            "http://xml.org/sax/features/external-general-entities", false);
+        saxParserFactory.setFeature(
+            "http://xml.org/sax/features/external-parameter-entities", false);
       } finally {
         currentThread.setContextClassLoader(oldClassLoader);
       }

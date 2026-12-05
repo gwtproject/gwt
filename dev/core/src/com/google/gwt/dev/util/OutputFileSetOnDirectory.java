@@ -86,6 +86,13 @@ public class OutputFileSetOnDirectory extends OutputFileSet {
   }
 
   private File pathToFile(String path) throws IOException {
-    return new File(dir, prefix + path).getCanonicalFile();
+    File file = new File(dir, prefix + path).getCanonicalFile();
+    String canonicalDir = dir.getCanonicalPath();
+    String canonicalFile = file.getPath();
+    if (!canonicalFile.equals(canonicalDir)
+        && !canonicalFile.startsWith(canonicalDir + File.separator)) {
+      throw new IOException("path escapes output directory: " + path);
+    }
+    return file;
   }
 }

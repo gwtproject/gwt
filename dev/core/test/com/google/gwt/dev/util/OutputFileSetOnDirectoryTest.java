@@ -50,6 +50,26 @@ public class OutputFileSetOnDirectoryTest extends TestCase {
     }
   }
 
+  public void testCreateNewOutputStreamEscapingOutputDirThrows() throws IOException {
+    File work = Files.createTempDirectory("outputfileset").toFile();
+    try {
+      OutputFileSetOnDirectory output = new OutputFileSetOnDirectory(work, "test/");
+      int tstamp = OutputFileSet.TIMESTAMP_UNAVAILABLE;
+
+      try {
+        output.createNewOutputStream("../../escape.jsp", tstamp).close();
+        fail("expected IOException for a path escaping the output directory");
+      } catch (IOException expected) {
+        // Expected: "../../escape.jsp" resolves outside of work/.
+      }
+
+      assertFalse(new File(work.getParentFile(), "escape.jsp").exists());
+      assertFalse(new File(work, "escape.jsp").exists());
+    } finally {
+      MoreFiles.deleteRecursively(work.toPath(), RecursiveDeleteOption.ALLOW_INSECURE);
+    }
+  }
+
   public void testNewFileEqualTimestampOverwrites() throws IOException {
     File work = Files.createTempDirectory("outputfileset").toFile();
     try {

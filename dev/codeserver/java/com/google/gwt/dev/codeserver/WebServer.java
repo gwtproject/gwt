@@ -36,9 +36,12 @@ import java.io.File;
 import java.io.FileReader;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
 import java.util.regex.Matcher;
@@ -225,6 +228,15 @@ public class WebServer {
     }
 
     if (target.startsWith("/clean")) {
+      // /clean wipes the compiler caches. Unlike /recompile, it is only ever triggered from
+      // the code server's own front page, so reject cross-origin requests: any web page the
+      // developer visits could otherwise trigger it with an <img> tag.
+      if (!isSameOriginRequest(request.getHeader("Host"), request.getHeader("Origin"),
+          request.getHeader("Referer"))) {
+        logger.log(TreeLogger.WARN, "rejected cross-origin /clean request");
+        return new ErrorPage(HttpServletResponse.SC_FORBIDDEN,
+            "Cross-origin /clean requests are not allowed.");
+      }
       JsonObject json = null;
       try {
         runner.clean(logger, outboxTable);
@@ -541,6 +553,157 @@ public class WebServer {
   static String guessMimeType(String filename) {
     String mimeType = MIME_TYPES.getMimeByExtension(filename);
     return mimeType != null ? mimeType : "";
+  }
+
+  /**
+   * Returns whether a request carrying the given {@code Origin} and {@code Referer} headers
+   * is same-origin with respect to the request's {@code Host} header.
+   *
+   * <p>A header that is absent is allowed, so direct navigation (which sends neither header)
+   * still works. A header that is present must name the same host (and, when both sides
+   * specify a port, the same port) as {@code Host}; anything else — including a malformed
+   * header value — is rejected. This guards {@code /clean}, which is only ever triggered
+   * from the code server's own front page: a cross-origin subresource request carries a
+   * {@code Referer} and a cross-origin fetch carries an {@code Origin}, so both attack
+   * vectors are rejected. A request that carries neither header cannot be distinguished
+   * from direct navigation, so a cross-origin request that suppresses both headers is
+   * still allowed; closing that hole would need a token or a method change, not a
+   * header check.
+   *
+   * @param host the value of the request's Host header, e.g. "127.0.0.1:9876"
+   * @param origin the value of the request's Origin header, or null if absent
+   * @param referer the value of the request's Referer header, or null if absent
+   */
+  /* visible for testing */
+  static boolean isSameOriginRequest(String host, String origin, String referer) {
+    return isSameOriginHeader(host, origin) && isSameOriginHeader(host, referer);
+  }
+
+  /**
+   * Returns whether one {@code Origin} or {@code Referer} header value is same-origin
+   * with the {@code Host} header value. An absent header is allowed.
+   */
+  private static boolean isSameOriginHeader(String host, String headerValue) {
+    if (headerValue == null || headerValue.isEmpty()) {
+      return true;
+    }
+    if (host == null || host.isEmpty()) {
+      return false;
+    }
+    URI requestUri;
+    URI headerUri;
+    try {
+      requestUri = new URI("http://" + host);
+      headerUri = new URI(headerValue);
+    } catch (URISyntaxException e) {
+      return false;
+    }
+    String requestHost = normalizedHost(requestUri);
+    String headerHost = normalizedHost(headerUri);
+    if (requestHost == null || headerHost == null || !requestHost.equals(headerHost)) {
+      return false;
+    }
+    int requestPort = effectivePort(requestUri);
+    int headerPort = effectivePort(headerUri);
+    return requestPort == -1 || headerPort == -1 || requestPort == headerPort;
+  }
+
+  /**
+   * Returns the lower-cased host of a parsed URI, without a single trailing dot, or null
+   * if the URI has no host (for example an opaque {@code Origin: null}).
+   */
+  private static String normalizedHost(URI uri) {
+    String host = uri.getHost();
+    if (host == null) {
+      // Java's URI parser rejects a trailing dot on an IP-literal host
+      // (e.g. "http://127.0.0.1.:9876"), so getHost() returns null for it.
+      // Fall back to the raw authority to recover the host in that case.
+      host = hostFromRawAuthority(uri.getRawAuthority());
+      if (host == null) {
+        return null;
+      }
+    }
+    host = host.toLowerCase(Locale.ROOT);
+    if (host.endsWith(".")) {
+      host = host.substring(0, host.length() - 1);
+    }
+    return host;
+  }
+
+  /**
+   * Extracts the host part from a raw URI authority (without user info or port),
+   * or null if there is none. Only used when {@link URI#getHost()} returns null.
+   */
+  private static String hostFromRawAuthority(String authority) {
+    if (authority == null || authority.isEmpty()) {
+      return null;
+    }
+    int at = authority.lastIndexOf('@');
+    String hostPort = at >= 0 ? authority.substring(at + 1) : authority;
+    if (hostPort.startsWith("[")) {
+      // IPv6 literal: keep the brackets, matching what getHost() returns.
+      int close = hostPort.indexOf(']');
+      return close < 0 ? null : hostPort.substring(0, close + 1);
+    }
+    int colon = hostPort.lastIndexOf(':');
+    return colon >= 0 ? hostPort.substring(0, colon) : hostPort;
+  }
+
+  /**
+   * Returns the effective port of a parsed URI: the explicit port, or the default port
+   * for http (80) or https (443), or -1 when no port can be determined.
+   */
+  private static int effectivePort(URI uri) {
+    int port = uri.getPort();
+    if (port != -1) {
+      return port;
+    }
+    // getPort() is -1 both when no port was given and when the host part failed
+    // to parse (e.g. a trailing-dot IP literal), so check the raw authority for
+    // an explicit port before falling back to the scheme default.
+    Integer rawPort = portFromRawAuthority(uri.getRawAuthority());
+    if (rawPort != null) {
+      return rawPort;
+    }
+    String scheme = uri.getScheme();
+    if ("http".equalsIgnoreCase(scheme)) {
+      return 80;
+    } else if ("https".equalsIgnoreCase(scheme)) {
+      return 443;
+    }
+    return -1;
+  }
+
+  /**
+   * Returns the explicit port from a raw URI authority, or null if there is none
+   * or it is not numeric. Only used when {@link URI#getPort()} returns -1.
+   */
+  private static Integer portFromRawAuthority(String authority) {
+    if (authority == null || authority.isEmpty()) {
+      return null;
+    }
+    int at = authority.lastIndexOf('@');
+    String hostPort = at >= 0 ? authority.substring(at + 1) : authority;
+    String portPart = null;
+    if (hostPort.startsWith("[")) {
+      int close = hostPort.indexOf(']');
+      if (close >= 0 && close + 1 < hostPort.length() && hostPort.charAt(close + 1) == ':') {
+        portPart = hostPort.substring(close + 2);
+      }
+    } else {
+      int colon = hostPort.lastIndexOf(':');
+      if (colon >= 0) {
+        portPart = hostPort.substring(colon + 1);
+      }
+    }
+    if (portPart == null || portPart.isEmpty()) {
+      return null;
+    }
+    try {
+      return Integer.valueOf(portPart);
+    } catch (NumberFormatException e) {
+      return null;
+    }
   }
 
   /**

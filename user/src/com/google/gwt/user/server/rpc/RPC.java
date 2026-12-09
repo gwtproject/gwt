@@ -609,10 +609,18 @@ public final class RPC {
     return responsePayload;
   }
 
-  private static int getRpcVersion() throws SerializationException {
+  /**
+   * Returns the protocol version used to encode responses. Defaults to
+   * {@link AbstractSerializationStream#SERIALIZATION_STREAM_JSON_VERSION}, whose payloads are
+   * plain JSON and are decoded by the client with {@code JSON.parse()}. Setting the
+   * {@code gwt.rpc.version} system property to an older version restores the legacy payload
+   * format, which the client must decode with {@code eval()} and which therefore requires a
+   * Content Security Policy that allows {@code 'unsafe-eval'}.
+   */
+  static int getRpcVersion() throws SerializationException {
     int version =
         Integer.getInteger("gwt.rpc.version",
-            AbstractSerializationStream.SERIALIZATION_STREAM_VERSION);
+            AbstractSerializationStream.SERIALIZATION_STREAM_JSON_VERSION);
     if (version < AbstractSerializationStream.SERIALIZATION_STREAM_MIN_VERSION
         || version > AbstractSerializationStream.SERIALIZATION_STREAM_MAX_VERSION) {
       throw new SerializationException("The RPC version " + version + " is not between "

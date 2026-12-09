@@ -303,6 +303,11 @@ public class Window {
           if (key.isEmpty()) {
             continue;
           }
+          try {
+            key = URL.decodeQueryString(key);
+          } catch (JavaScriptException e) {
+            GWT.log("Cannot decode a URL query string parameter name=" + key, e);
+          }
 
           String val = kv.length > 1 ? kv[1] : "";
           try {

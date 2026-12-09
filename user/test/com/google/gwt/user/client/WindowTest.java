@@ -178,6 +178,20 @@ public class WindowTest extends GWTTestCase {
     map = Window.Location.buildListParamMap("?foo=%E4&bar=%3Aqux");
     assertEquals("%E4", map.get("foo").get(0));
     assertEquals(":qux", map.get("bar").get(0));
+
+    // Parameter names are escaped by the browser too, and must be decoded so
+    // that getParameter() can be called with the name the server sees.
+    map = Window.Location.buildListParamMap("?fuzzy%20bunnies=1&a%2Bb=2&c+d=3");
+    assertEquals(3, map.size());
+    assertEquals("1", map.get("fuzzy bunnies").get(0));
+    assertEquals("2", map.get("a+b").get(0));
+    assertEquals("3", map.get("c d").get(0));
+
+    // A malformed escape in the name should not make the app break either.
+    map = Window.Location.buildListParamMap("?%E4=foo&bar=baz");
+    assertEquals(2, map.size());
+    assertEquals("foo", map.get("%E4").get(0));
+    assertEquals("baz", map.get("bar").get(0));
   }
 
   public void testNavigator() {

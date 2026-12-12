@@ -99,6 +99,10 @@ public class UriUtilsTest extends TestCase {
     goodUris.add(new UriTestCaseSpec("#baz", null));
     goodUris.add(new UriTestCaseSpec("#baz:dooz", null));
     goodUris.add(new UriTestCaseSpec("foo#baz:dooz", null));
+    goodUris.add(new UriTestCaseSpec("?baz:dooz", null));
+    goodUris.add(new UriTestCaseSpec("foo?baz:dooz", null));
+    goodUris.add(new UriTestCaseSpec("/foo/bar?baz:dooz", null));
+    goodUris.add(new UriTestCaseSpec("foo?redirect=http://bar.com/", null));
 
     // URIs with http scheme.
     goodUris.add(new UriTestCaseSpec("http:foo", "http"));
@@ -123,6 +127,7 @@ public class UriUtilsTest extends TestCase {
     badUris.add(new UriTestCaseSpec("javascript://foo()", "javascript"));
     badUris.add(new UriTestCaseSpec("javascript:evil#world", "javascript"));
     badUris.add(new UriTestCaseSpec("javascript:evil/is", "javascript"));
+    badUris.add(new UriTestCaseSpec("javascript:evil?is", "javascript"));
 
     // URIs with weird schemes, neither of which can be parsed as a URI.
     badUris.add(

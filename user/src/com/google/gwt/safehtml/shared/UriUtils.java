@@ -141,7 +141,7 @@ public final class UriUtils {
       return null;
     }
     String scheme = uri.substring(0, colonPos);
-    if (scheme.indexOf('/') >= 0 || scheme.indexOf('#') >= 0) {
+    if (scheme.indexOf('/') >= 0 || scheme.indexOf('?') >= 0 || scheme.indexOf('#') >= 0) {
       /*
        *  The URI's prefix up to the first ':' contains other URI special
        *  chars, and won't be interpreted as a scheme.

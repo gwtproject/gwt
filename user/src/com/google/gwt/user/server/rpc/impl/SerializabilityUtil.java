@@ -36,11 +36,13 @@ import java.lang.reflect.WildcardType;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.zip.CRC32;
 
@@ -59,19 +61,27 @@ public class SerializabilityUtil {
   };
 
   /**
-   * A permanent cache of all computed CRCs on classes. This is safe to do
-   * because a Class is guaranteed not to change within the lifetime of a
-   * ClassLoader (and thus, this Map).
+   * A permanent cache of all computed CRCs on classes, one map per
+   * {@link SerializationPolicy}. The signature of a class depends on the policy it is
+   * computed for, so the policy is part of the key. Policies are held weakly because a
+   * {@link com.google.gwt.user.server.rpc.SerializationPolicyProvider} may hand out a new
+   * policy per request.
    */
-  private static final Map<Class<?>, String> classCRC32Cache =
-      new ConcurrentHashMap<Class<?>, String>();
+  private static final Map<SerializationPolicy, Map<Class<?>, String>> classCRC32Cache =
+      Collections.synchronizedMap(new WeakHashMap<SerializationPolicy, Map<Class<?>, String>>());
 
   /**
-   * A permanent cache of all serializable fields on classes. This is safe to do
-   * because a Class is guaranteed not to change within the lifetime of a
-   * ClassLoader (and thus, this Map).
+   * A permanent cache of all serializable fields on classes, for policies that leave final
+   * fields out. This is safe to do because a Class is guaranteed not to change within the
+   * lifetime of a ClassLoader (and thus, this Map).
    */
   private static final Map<Class<?>, Field[]> classSerializableFieldsCache =
+      new ConcurrentHashMap<Class<?>, Field[]>();
+
+  /**
+   * As {@link #classSerializableFieldsCache}, but for policies that include final fields.
+   */
+  private static final Map<Class<?>, Field[]> classSerializableFinalFieldsCache =
       new ConcurrentHashMap<Class<?>, Field[]>();
 
   /**
@@ -186,7 +196,9 @@ public class SerializabilityUtil {
   }
 
   private static Field[] applyFieldSerializationPolicy(Class<?> clazz, boolean includeFinalFields) {
-    Field[] serializableFields = classSerializableFieldsCache.get(clazz);
+    Map<Class<?>, Field[]> cache =
+        includeFinalFields ? classSerializableFinalFieldsCache : classSerializableFieldsCache;
+    Field[] serializableFields = cache.get(clazz);
     if (serializableFields == null) {
       ArrayList<Field> fieldList = new ArrayList<Field>();
       Field[] fields = clazz.getDeclaredFields();
@@ -200,7 +212,7 @@ public class SerializabilityUtil {
       // sort the fields by name
       Arrays.sort(serializableFields, 0, serializableFields.length, FIELD_COMPARATOR);
 
-      classSerializableFieldsCache.put(clazz, serializableFields);
+      cache.put(clazz, serializableFields);
     }
     return serializableFields;
   }
@@ -361,8 +373,10 @@ public class SerializabilityUtil {
 
   public static String getSerializationSignature(Class<?> instanceType,
       SerializationPolicy policy) {
+    Map<Class<?>, String> cache = classCRC32Cache.computeIfAbsent(
+        policy, unused -> new ConcurrentHashMap<Class<?>, String>());
     String result;
-    result = classCRC32Cache.get(instanceType);
+    result = cache.get(instanceType);
     if (result == null) {
       CRC32 crc = new CRC32();
       try {
@@ -371,7 +385,7 @@ public class SerializabilityUtil {
         throw new RuntimeException("Could not compute the serialization signature", e);
       }
       result = Long.toString(crc.getValue());
-      classCRC32Cache.put(instanceType, result);
+      cache.put(instanceType, result);
     }
     return result;
   }

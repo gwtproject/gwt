@@ -33,6 +33,7 @@ import com.google.gwt.core.ext.soyc.impl.DependencyRecorder;
 import com.google.gwt.core.ext.soyc.impl.SizeMapRecorder;
 import com.google.gwt.core.ext.soyc.impl.SplitPointRecorder;
 import com.google.gwt.core.ext.soyc.impl.StoryRecorder;
+import com.google.gwt.core.linker.EsModuleLinker;
 import com.google.gwt.core.linker.SoycReportLinker;
 import com.google.gwt.dev.CompilerContext;
 import com.google.gwt.dev.MinimalRebuildCache;
@@ -472,6 +473,10 @@ public final class JavaToJavaScriptCompiler {
       // (9) Construct and return a value
       PermutationResult permutationResult =
           new PermutationResultImpl(jsFragments, permutation, makeSymbolMap(symbolTable), ranges);
+      if (jsFragments.length > 1 && properties.isTrueInAnyPermutation("compiler.esmodules")) {
+        EsModuleLinker.recordBindings(logger, jsProgram, permutationResult.getJsStrongName(),
+            permutationResult.getArtifacts());
+      }
 
       // TODO(stalcup): hide metrics gathering in a callback or subclass
       addSyntheticArtifacts(unifiedAst, permutation, startTimeMs, permutationId, jjsmap,

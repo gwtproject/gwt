@@ -24,6 +24,7 @@ import com.google.gwt.core.ext.linker.ConfigurationProperty;
 import com.google.gwt.core.ext.linker.LinkerUtils;
 import com.google.gwt.core.ext.linker.SelectionProperty;
 import com.google.gwt.core.linker.CrossSiteIframeLinker;
+import com.google.gwt.core.linker.EsModuleLinker;
 import com.google.gwt.core.linker.IFrameLinker;
 import com.google.gwt.core.linker.SingleScriptLinker;
 import com.google.gwt.core.linker.XSLinker;
@@ -162,6 +163,32 @@ public class SelectionScriptJavaScriptTest extends TestCase {
   public void testGeneratedMetaErrorHandlersEnabled() throws Exception {
     for (SelectionScriptLinker linker : createMetaErrorHandlerLinkers()) {
       assertGeneratedMetaBehavior(linker, "true", "", true, true);
+    }
+  }
+
+  public void testEsModuleBootstrap() throws Exception {
+    ArtifactSet artifacts = new ArtifactSet();
+    SelectionScriptLinker.permutationsUtil.setupPermutationsMap(artifacts);
+    SelectionScriptLinker linker = new EsModuleLinker();
+    String script = linker.generateSelectionScript(TreeLogger.NULL,
+        new MetaErrorHandlerContext("false"), artifacts);
+    assertTrue(script.contains("import.meta.url"));
+    assertTrue(script.contains("import(test_Module("));
+    assertTrue(script.contains("import('./deferredjs/"));
+    assertFalse(script.contains("eval("));
+    assertFalse(script.contains("createElement('script')"));
+    assertFalse(script.contains("createElement('iframe')"));
+    assertFalse(script.contains("gwt:onLoadErrorFn"));
+  }
+
+  public void testEsModuleRejectsMetaErrorHandlers() throws Exception {
+    SelectionScriptLinker linker = new EsModuleLinker();
+    try {
+      linker.generateSelectionScript(TreeLogger.NULL, new MetaErrorHandlerContext("true"),
+          new ArtifactSet());
+      fail("String-valued error handlers require evaluation");
+    } catch (UnableToCompleteException expected) {
+      // The linker must reject this setting before emitting any bootstrap code.
     }
   }
 

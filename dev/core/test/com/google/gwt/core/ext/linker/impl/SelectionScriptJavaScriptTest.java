@@ -24,6 +24,7 @@ import com.google.gwt.core.ext.linker.ConfigurationProperty;
 import com.google.gwt.core.ext.linker.LinkerUtils;
 import com.google.gwt.core.ext.linker.SelectionProperty;
 import com.google.gwt.core.linker.CrossSiteIframeLinker;
+import com.google.gwt.core.linker.DirectInstallLinker;
 import com.google.gwt.core.linker.IFrameLinker;
 import com.google.gwt.core.linker.SingleScriptLinker;
 import com.google.gwt.core.linker.XSLinker;
@@ -46,6 +47,7 @@ import java.util.Comparator;
 import java.util.Iterator;
 import java.util.List;
 import java.util.SortedSet;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -54,35 +56,26 @@ import java.util.regex.Pattern;
  * Tests the JavaScript code in the selection script test using HtmlUnit.
  */
 public class SelectionScriptJavaScriptTest extends TestCase {
-  private static class MetaErrorHandlerContext implements LinkerContext {
-    private final String setting;
+  private static class TestLinkerContext implements LinkerContext {
+    private final SortedSet<ConfigurationProperty> properties =
+        new TreeSet<>(Comparator.comparing(ConfigurationProperty::getName));
 
-    MetaErrorHandlerContext(String setting) {
-      this.setting = setting;
+    TestLinkerContext(String name, String value) {
+      setProperty("iframe.linker.deferredjs.subdir", "deferredjs");
+      if (value != null) {
+        setProperty(name, value);
+      }
+    }
+
+    void setProperty(String name, String value) {
+      com.google.gwt.dev.cfg.ConfigurationProperty property =
+          new com.google.gwt.dev.cfg.ConfigurationProperty(name, false);
+      property.setValue(value);
+      properties.add(new StandardConfigurationProperty(property));
     }
 
     @Override
     public SortedSet<ConfigurationProperty> getConfigurationProperties() {
-      SortedSet<ConfigurationProperty> properties =
-          new TreeSet<>(Comparator.comparing(ConfigurationProperty::getName));
-      if (setting != null) {
-        properties.add(new ConfigurationProperty() {
-          @Override
-          public String getName() {
-            return "gwt.enableMetaErrorHandlers";
-          }
-
-          @Override
-          public List<String> getValues() {
-            return Collections.singletonList(setting);
-          }
-
-          @Override
-          public boolean hasMultipleValues() {
-            return false;
-          }
-        });
-      }
       return properties;
     }
 
@@ -147,6 +140,66 @@ public class SelectionScriptJavaScriptTest extends TestCase {
     return code.toString().replaceAll("__MODULE_NAME__", TEST_MODULE_NAME);
   }
 
+  public void testStrictBootstrap() throws Exception {
+    SelectionScriptLinker linker = new CrossSiteIframeLinker() {
+      @Override
+      protected String getJsInstallScript(LinkerContext context) {
+        // Stop before fetching a permutation, after permutation selection.
+        return "function installScript() {"
+            + "alert(__gwt_getMetaProperty('ordinary'));"
+            + "try { undeclaredStrictProbe = 1; } catch (e) { alert(e.name); }"
+            + "}";
+      }
+    };
+    ArtifactSet artifacts = new ArtifactSet();
+    artifacts.add(new SelectionInformation("strong", 0, new TreeMap<>()));
+    SelectionScriptLinker.permutationsUtil.setupPermutationsMap(artifacts);
+    String bootstrap = linker.generateSelectionScript(TreeLogger.NULL,
+        new TestLinkerContext("xsiframe.strictMode", "true"), artifacts);
+    String page = makeHostPage("<meta name='gwt:property' content='ordinary=value'>");
+    assertEquals(Arrays.asList("value", "ReferenceError", "undefined", "undefined"),
+        loadPage(page, bootstrap + "\nalert(typeof window.__gwt_getMetaProperty);"
+            + "alert(typeof window.__gwt_isKnownPropertyValue);"));
+    assertTrue(bootstrap.startsWith("\"use strict\";"));
+  }
+
+  public void testStrictFragments() throws Exception {
+    SelectionScriptLinker linker = new DirectInstallLinker();
+    String directive = "\"use strict\";";
+    for (String setting : Arrays.asList(null, "false", "true")) {
+      boolean strict = "true".equals(setting);
+      LinkerContext context = new TestLinkerContext("xsiframe.strictMode", setting);
+      ArtifactSet artifacts = new ArtifactSet();
+      SelectionScriptLinker.permutationsUtil.setupPermutationsMap(artifacts);
+      String bootstrap = linker.generateSelectionScript(TreeLogger.NULL, context, artifacts);
+      assertEquals(strict, bootstrap.startsWith(directive));
+      String primary = linker.generatePrimaryFragmentString(
+          TreeLogger.NULL, context, null, "start();", 2, artifacts);
+      assertEquals(strict, primary.startsWith(directive));
+      String deferred = linker.generateDeferredFragment(
+          TreeLogger.NULL, context, 1, "resume();", artifacts, null);
+      assertEquals(strict, deferred.startsWith(directive));
+      String capture = "var $wnd = {test_Module:{runAsyncCallback1:function(code) {"
+          + "alert(code.indexOf('\"use strict\";') === 0);}}};";
+      assertEquals(Collections.singletonList(String.valueOf(strict)),
+          loadPage(makeHostPage(""), capture + deferred));
+    }
+  }
+
+  public void testStrictScriptChunks() throws Exception {
+    SelectionScriptLinker linker = new CrossSiteIframeLinker();
+    TestLinkerContext context = new TestLinkerContext("xsiframe.strictMode", "true");
+    context.setProperty("installCode", "true");
+    String script = "start();" + linker.getScriptChunkSeparator(TreeLogger.NULL, context)
+        + "resume();";
+    String primary = linker.generatePrimaryFragmentString(
+        TreeLogger.NULL, context, null, script, 1, new ArtifactSet());
+    assertTrue(primary.startsWith("\"use strict\";"));
+    String capture = "var test_Module = {onScriptDownloaded:function(chunks) {"
+        + "chunks.forEach(function(code) { alert(code.indexOf('\"use strict\";') === 0); });}};";
+    assertEquals(Arrays.asList("true", "true"), loadPage(makeHostPage(""), capture + primary));
+  }
+
   public void testGeneratedMetaErrorHandlersDefault() throws Exception {
     for (SelectionScriptLinker linker : createMetaErrorHandlerLinkers()) {
       assertGeneratedMetaBehavior(linker, null, "", true, false);
@@ -170,7 +223,8 @@ public class SelectionScriptJavaScriptTest extends TestCase {
       SelectionScriptLinker.permutationsUtil.setupPermutationsMap(new ArtifactSet());
       try {
         linker.generateSelectionScript(TreeLogger.NULL,
-            new MetaErrorHandlerContext("unexpected"), new ArtifactSet());
+            new TestLinkerContext("gwt.enableMetaErrorHandlers", "unexpected"),
+            new ArtifactSet());
         fail("Expected an invalid configuration error for " + linker.getDescription());
       } catch (UnableToCompleteException expected) {
         // An invalid value must not silently select a different behavior.
@@ -376,7 +430,7 @@ public class SelectionScriptJavaScriptTest extends TestCase {
     ArtifactSet artifacts = new ArtifactSet();
     SelectionScriptLinker.permutationsUtil.setupPermutationsMap(artifacts);
     String generated = linker.generateSelectionScript(TreeLogger.NULL,
-        new MetaErrorHandlerContext(setting), artifacts);
+        new TestLinkerContext("gwt.enableMetaErrorHandlers", setting), artifacts);
 
     // Exercise the actual generated metadata helper in the existing offline page fixture.
     Matcher helper = Pattern.compile("(?ms)^([ \\t]*)function processMetas\\(\\) \\{.*?^\\1\\}")

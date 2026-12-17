@@ -60,9 +60,30 @@ public class CrossSiteIframeLinker extends SelectionScriptLinker {
    */
   private static final String FAIL_IF_SCRIPT_TAG_PROPERTY = "xsiframe.failIfScriptTag";
 
+  private static final String STRICT_MODE_PROPERTY = "xsiframe.strictMode";
+
   @Override
   public String getDescription() {
     return "Cross-Site-Iframe";
+  }
+
+  private String strictModeDirective(LinkerContext context) {
+    return getBooleanConfigurationProperty(context, STRICT_MODE_PROPERTY, false)
+        ? "\"use strict\";\n" : "";
+  }
+
+  @Override
+  protected String generateSelectionScript(TreeLogger logger, LinkerContext context,
+      ArtifactSet artifacts, CompilationResult result) throws UnableToCompleteException {
+    // Add the directive after optimization so it survives dead code elimination.
+    return strictModeDirective(context)
+        + super.generateSelectionScript(logger, context, artifacts, result);
+  }
+
+  @Override
+  protected String getDeferredFragmentPrefix(TreeLogger logger, LinkerContext context,
+      int fragment) {
+    return strictModeDirective(context);
   }
 
   @Override
@@ -408,6 +429,7 @@ public class CrossSiteIframeLinker extends SelectionScriptLinker {
     // By default, $wnd is not set when the module starts, but a replacement for
     // installLocationIframe.js may set it.
 
+    out.print(strictModeDirective(context));
     out.print("var $wnd = $wnd || window.parent;");
     out.newlineOpt();
     out.print("var __gwtModuleFunction = $wnd." + context.getModuleFunctionName() + ";");
@@ -664,7 +686,7 @@ public class CrossSiteIframeLinker extends SelectionScriptLinker {
     // in this way.  Ideally, we should make a way for this code to be dependent
     // on what strategy is being used. Otherwise, we should make a property which
     // users can set to turn this wrapping off if they override the loading strategy.
-    return String.format("$wnd.%s.runAsyncCallback%d(%s)\n",
+    return strictModeDirective(context) + String.format("$wnd.%s.runAsyncCallback%d(%s)\n",
         context.getModuleFunctionName(),
         fragment,
         StringUtils.javaScriptString(js));
@@ -683,6 +705,10 @@ public class CrossSiteIframeLinker extends SelectionScriptLinker {
     }
 
     if (shouldInstallCode(context)) {
+      String directive = strictModeDirective(context);
+      if (!shouldIncludeBootstrapInPrimaryFragment(context)) {
+        out.append(directive);
+      }
       // Rewrite the code so it can be installed with
       // __MODULE_FUNC__.onScriptDownloaded
       out.append(context.getModuleFunctionName());
@@ -690,7 +716,9 @@ public class CrossSiteIframeLinker extends SelectionScriptLinker {
       Iterable<String> chunks = Splitter.on(getScriptChunkSeparator(logger, context)).split(script);
       List<String> newChunks = new ArrayList<String>();
       for (String chunk : chunks) {
-        newChunks.add(StringUtils.javaScriptString(chunk));
+        // The module prefix covers the first chunk. Later chunks can run in separate script tags.
+        String code = newChunks.isEmpty() ? chunk : directive + chunk;
+        newChunks.add(StringUtils.javaScriptString(code));
       }
       out.append(Joiner.on(",\n").join(newChunks));
       out.append("]);\n");

@@ -71,6 +71,9 @@ function __MODULE_FUNC__() {
   __MODULE_FUNC__.__installRunAsyncCode = function() {};
   __MODULE_FUNC__.__gwtStartLoadingFragment = function() { return null; };
 
+  // Shared by processMetas(), property providers and permutation selection.
+  var __gwt_getMetaProperty, __gwt_isKnownPropertyValue;
+
   // Exposed for property provider code
   __MODULE_FUNC__.__gwt_isKnownPropertyValue = function() { return false; };
   __MODULE_FUNC__.__gwt_getMetaProperty = function() { return null; };

@@ -1113,6 +1113,9 @@ public class Arrays {
   private static void parallelPrefix0(double[] array, int fromIndex, int toIndex,
       DoubleBinaryOperator op) {
     checkNotNull(op);
+    if (fromIndex == toIndex) {
+      return;
+    }
     double acc = array[fromIndex];
     for (int i = fromIndex + 1; i < toIndex; i++) {
       array[i] = acc = op.applyAsDouble(acc, array[i]);
@@ -1132,6 +1135,9 @@ public class Arrays {
   private static void parallelPrefix0(int[] array, int fromIndex, int toIndex,
       IntBinaryOperator op) {
     checkNotNull(op);
+    if (fromIndex == toIndex) {
+      return;
+    }
     int acc = array[fromIndex];
     for (int i = fromIndex + 1; i < toIndex; i++) {
       array[i] = acc = op.applyAsInt(acc, array[i]);
@@ -1151,6 +1157,9 @@ public class Arrays {
   private static void parallelPrefix0(long[] array, int fromIndex, int toIndex,
       LongBinaryOperator op) {
     checkNotNull(op);
+    if (fromIndex == toIndex) {
+      return;
+    }
     long acc = array[fromIndex];
     for (int i = fromIndex + 1; i < toIndex; i++) {
       array[i] = acc = op.applyAsLong(acc, array[i]);
@@ -1170,6 +1179,9 @@ public class Arrays {
   private static <T> void parallelPrefix0(T[] array, int fromIndex, int toIndex,
       BinaryOperator<T> op) {
     checkNotNull(op);
+    if (fromIndex == toIndex) {
+      return;
+    }
     T acc = array[fromIndex];
     for (int i = fromIndex + 1; i < toIndex; i++) {
       array[i] = acc = op.apply(acc, array[i]);

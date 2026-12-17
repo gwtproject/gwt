@@ -40,6 +40,14 @@ public class ArraysTest extends EmulTestBase {
     array = new double[]{1, 2, 3, 4, 5};
     Arrays.parallelPrefix(array, 1, 4, Double::sum);
     assertTrue(Arrays.equals(new double[]{1, 2, 5, 9, 5}, array));
+
+    array = new double[]{};
+    Arrays.parallelPrefix(array, Double::sum);
+    assertTrue(Arrays.equals(new double[]{}, array));
+
+    array = new double[]{1, 2, 3};
+    Arrays.parallelPrefix(array, 3, 3, Double::sum);
+    assertTrue(Arrays.equals(new double[]{1, 2, 3}, array));
   }
 
   public void testParallelPrefix_int() {
@@ -58,6 +66,14 @@ public class ArraysTest extends EmulTestBase {
     array = new int[]{1, 2, 3, 4, 5};
     Arrays.parallelPrefix(array, 1, 4, Integer::sum);
     assertTrue(Arrays.equals(new int[]{1, 2, 5, 9, 5}, array));
+
+    array = new int[]{};
+    Arrays.parallelPrefix(array, Integer::sum);
+    assertTrue(Arrays.equals(new int[]{}, array));
+
+    array = new int[]{1, 2, 3};
+    Arrays.parallelPrefix(array, 3, 3, Integer::sum);
+    assertTrue(Arrays.equals(new int[]{1, 2, 3}, array));
   }
 
   public void testParallelPrefix_long() {
@@ -76,6 +92,14 @@ public class ArraysTest extends EmulTestBase {
     array = new long[]{1, 2, 3, 4, 5};
     Arrays.parallelPrefix(array, 1, 4, Long::sum);
     assertTrue(Arrays.equals(new long[]{1, 2, 5, 9, 5}, array));
+
+    array = new long[]{};
+    Arrays.parallelPrefix(array, Long::sum);
+    assertTrue(Arrays.equals(new long[]{}, array));
+
+    array = new long[]{1, 2, 3};
+    Arrays.parallelPrefix(array, 3, 3, Long::sum);
+    assertTrue(Arrays.equals(new long[]{1, 2, 3}, array));
   }
 
   public void testParallelPrefix_Object() {
@@ -94,6 +118,14 @@ public class ArraysTest extends EmulTestBase {
     array = new String[]{"a", "b", "c", "d", "e"};
     Arrays.parallelPrefix(array, 1, 4, String::concat);
     assertEquals(new String[]{"a", "b", "bc", "bcd", "e"}, array);
+
+    array = new String[]{};
+    Arrays.parallelPrefix(array, String::concat);
+    assertEquals(new String[]{}, array);
+
+    array = new String[]{"a", "b", "c"};
+    Arrays.parallelPrefix(array, 3, 3, String::concat);
+    assertEquals(new String[]{"a", "b", "c"}, array);
   }
 
   public void testSetAll_double() {

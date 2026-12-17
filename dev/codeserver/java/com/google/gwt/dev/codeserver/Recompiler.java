@@ -19,8 +19,8 @@ import com.google.gwt.core.ext.Linker;
 import com.google.gwt.core.ext.TreeLogger;
 import com.google.gwt.core.ext.TreeLogger.Type;
 import com.google.gwt.core.ext.UnableToCompleteException;
+import com.google.gwt.core.ext.linker.SupportsSuperDevMode;
 import com.google.gwt.core.ext.linker.impl.PropertiesUtil;
-import com.google.gwt.core.linker.CrossSiteIframeLinker;
 import com.google.gwt.core.linker.IFrameLinker;
 import com.google.gwt.dev.Compiler;
 import com.google.gwt.dev.CompilerContext;
@@ -461,16 +461,17 @@ public class Recompiler {
     // A snapshot of the module's configuration before we modified it.
     ConfigurationProperties config = new ConfigurationProperties(moduleDef);
 
-    // We need a cross-site linker. Automatically replace the default linker.
+    // Replace the legacy iframe linker with xsiframe.
     if (IFrameLinker.class.isAssignableFrom(moduleDef.getActivePrimaryLinker())) {
       moduleDef.addLinker("xsiframe");
     }
 
     // Check that we have a compatible linker.
     Class<? extends Linker> linker = moduleDef.getActivePrimaryLinker();
-    if (!CrossSiteIframeLinker.class.isAssignableFrom(linker)) {
+    if (!SupportsSuperDevMode.class.isAssignableFrom(linker)) {
       logger.log(TreeLogger.ERROR,
-          "linkers other than CrossSiteIFrameLinker aren't supported. Found: " + linker.getName());
+          "Primary linker " + linker.getName() + " must implement "
+              + SupportsSuperDevMode.class.getName());
       throw new UnableToCompleteException();
     }
 

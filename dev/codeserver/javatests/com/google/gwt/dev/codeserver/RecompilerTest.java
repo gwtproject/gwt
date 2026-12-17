@@ -15,8 +15,14 @@
  */
 package com.google.gwt.dev.codeserver;
 
+import com.google.gwt.core.ext.Linker;
 import com.google.gwt.core.ext.TreeLogger;
 import com.google.gwt.core.ext.UnableToCompleteException;
+import com.google.gwt.core.ext.linker.Shardable;
+import com.google.gwt.core.ext.linker.SupportsSuperDevMode;
+import com.google.gwt.core.linker.DirectInstallLinker;
+import com.google.gwt.core.linker.IFrameLinker;
+import com.google.gwt.core.linker.SingleScriptLinker;
 import com.google.gwt.dev.MinimalRebuildCacheManager;
 import com.google.gwt.dev.codeserver.Job.Result;
 import com.google.gwt.dev.javac.UnitCache;
@@ -34,6 +40,8 @@ import junit.framework.TestCase;
 import java.io.File;
 import java.io.FilenameFilter;
 import java.io.IOException;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.nio.file.Files;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -45,6 +53,82 @@ import java.util.Map;
  * Tests for {@link Recompiler}
  */
 public class RecompilerTest extends TestCase {
+
+  @Shardable
+  public static class CustomLinker extends SingleScriptLinker implements SupportsSuperDevMode {
+  }
+
+  public void testSuperDevModeLinkers() throws Exception {
+    assertRecompileScript(DirectInstallLinker.class);
+    assertRecompileScript(IFrameLinker.class);
+    assertRecompileScript(CustomLinker.class);
+  }
+
+  public void testCustomLinkerCompile() throws Exception {
+    String moduleName = "com.foo.CustomModule";
+    File sourcePath = createTempDir();
+    MockResource module = JavaResourceBase.createMockResource("com/foo/CustomModule.gwt.xml",
+        "<module>",
+        "<source path=''/>",
+        "<entry-point class='com.foo.TestEntryPoint'/>",
+        "<define-linker name='custom' class='" + CustomLinker.class.getName() + "'/>",
+        "<add-linker name='custom'/>",
+        "</module>");
+    writeResourcesTo(List.of(module, referencesBarEntryPointResource, barReferencesBazResource,
+        bazReferencesFooResource, fooResource), sourcePath);
+    Options options = new Options();
+    assertTrue(options.parseArgs(new String[] {
+        "-incremental", "-src", sourcePath.getAbsolutePath(), moduleName}));
+    PrintWriterTreeLogger logger = new PrintWriterTreeLogger();
+    logger.setMaxDetail(TreeLogger.ERROR);
+    File cacheDir = createTempDir();
+    UnitCache cache =
+        UnitCacheSingleton.get(logger, null, cacheDir, new CompilerOptionsImpl(options));
+    MinimalRebuildCacheManager cacheManager =
+        new MinimalRebuildCacheManager(logger, cacheDir, ImmutableMap.of());
+    Recompiler recompiler = new Recompiler(OutboxDir.create(createTempDir(), logger), null,
+        moduleName, options, cache, cacheManager);
+    Outbox outbox = new Outbox(moduleName, recompiler, options, logger);
+    JobRunner runner = new JobRunner(new JobEventTable(), cacheManager);
+    Job job = outbox.makeJob(ImmutableMap.of(), logger);
+    runner.submit(job);
+    assertTrue(job.waitForResult().isOk());
+    File script = outbox.getOutputFile(moduleName + "/" + moduleName + ".nocache.js");
+    // SingleScriptLinker embeds the compiled permutation in the bootstrap script.
+    assertTrue(Files.readString(script.toPath()).contains("var $strongName = '"));
+  }
+
+  public void testUnsupportedLinker() throws Exception {
+    StringWriter log = new StringWriter();
+    PrintWriterTreeLogger logger = new PrintWriterTreeLogger(new PrintWriter(log));
+    Recompiler recompiler = createRecompiler(SingleScriptLinker.class);
+    try {
+      recompiler.getRecompileJs(logger);
+      fail("Expected an unsupported linker to be rejected");
+    } catch (UnableToCompleteException expected) {
+      assertTrue(log.toString().contains(SingleScriptLinker.class.getName()));
+    }
+  }
+
+  private void assertRecompileScript(Class<? extends Linker> linker) throws Exception {
+    String script = createRecompiler(linker).getRecompileJs(TreeLogger.NULL);
+    assertTrue(script.contains(linker.getSimpleName() + "Module"));
+  }
+
+  private Recompiler createRecompiler(Class<? extends Linker> linker) throws IOException {
+    String moduleName = "com.foo." + linker.getSimpleName() + "Module";
+    File sourcePath = createTempDir();
+    MockResource module = JavaResourceBase.createMockResource(
+        moduleName.replace('.', '/') + ".gwt.xml",
+        "<module>",
+        "<define-linker name='custom' class='" + linker.getName() + "'/>",
+        "<add-linker name='custom'/>",
+        "</module>");
+    writeResourcesTo(List.of(module), sourcePath);
+    Options options = new Options();
+    assertTrue(options.parseArgs(new String[] {"-src", sourcePath.getAbsolutePath(), moduleName}));
+    return new Recompiler(null, null, moduleName, options, null, null);
+  }
 
   private static File findCompiledJsFile(Result result) {
     File outputDir = new File(result.outputDir.getWarDir(), result.outputModuleName);

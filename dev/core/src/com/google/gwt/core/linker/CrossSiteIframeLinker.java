@@ -29,6 +29,7 @@ import com.google.gwt.core.ext.linker.LinkerOrder.Order;
 import com.google.gwt.core.ext.linker.LinkerUtils;
 import com.google.gwt.core.ext.linker.ScriptReference;
 import com.google.gwt.core.ext.linker.Shardable;
+import com.google.gwt.core.ext.linker.SupportsSuperDevMode;
 import com.google.gwt.core.ext.linker.impl.PropertiesMappingArtifact;
 import com.google.gwt.core.ext.linker.impl.PropertiesUtil;
 import com.google.gwt.core.ext.linker.impl.ResourceInjectionUtil;
@@ -53,7 +54,7 @@ import java.util.SortedSet;
  */
 @LinkerOrder(Order.PRIMARY)
 @Shardable
-public class CrossSiteIframeLinker extends SelectionScriptLinker {
+public class CrossSiteIframeLinker extends SelectionScriptLinker implements SupportsSuperDevMode {
   /**
    * A configuration property that can be used to have the linker ignore the
    * script tags in gwt.xml rather than fail to compile if they are present.

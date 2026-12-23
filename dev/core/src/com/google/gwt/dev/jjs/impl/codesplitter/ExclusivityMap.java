@@ -35,6 +35,7 @@ import com.google.gwt.thirdparty.guava.common.collect.Maps;
 import com.google.gwt.thirdparty.guava.common.collect.Sets;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -199,6 +200,34 @@ class ExclusivityMap {
   }
 
   /**
+   * Computes the same map as {@link #computeExclusivityMap}, but without tracing all the other
+   * fragments again for each fragment.
+   *
+   * <p>The fragments are recursively split in halves. When a group of fragments is processed the
+   * analyzer has already traced everything outside of the group, so that work is shared by all the
+   * fragments in it. This needs O(n log n) fragment traversals instead of O(n^2), and only one
+   * analyzer needs to be kept in memory.
+   */
+  static ExclusivityMap computeExclusivityMapByBisection(Collection<Fragment> exclusiveFragments,
+      ControlFlowAnalyzer completeCfa, ControlFlowAnalyzer initialSequenceCfa) {
+    ExclusivityMap exclusivityMap = new ExclusivityMap();
+    Set<JField> allLiveFields = filter(Sets.union(completeCfa.getLiveFieldsAndMethods(),
+        completeCfa.getFieldsWritten()), JField.class);
+    Set<JMethod> allLiveMethods = filter(completeCfa.getLiveFieldsAndMethods(), JMethod.class);
+    Set<JDeclaredType> allLiveTypes =
+        filter(completeCfa.getInstantiatedTypes(), JDeclaredType.class);
+
+    if (!exclusiveFragments.isEmpty()) {
+      exclusivityMap.bisect(new ArrayList<>(exclusiveFragments),
+          ControlFlowAnalyzer.createCopyWithRollback(initialSequenceCfa),
+          allLiveFields, allLiveMethods, allLiveTypes);
+    }
+
+    exclusivityMap.assignToLeftOvers(allLiveFields, allLiveMethods, allLiveTypes);
+    return exclusivityMap;
+  }
+
+  /**
    * <p>
    * Patch up the fragment map to satisfy load-order dependencies, as described
    * in the comment of {@link LivenessPredicate}.
@@ -267,7 +296,85 @@ class ExclusivityMap {
               filter(complementCfa.getInstantiatedTypes(), JDeclaredType.class)));
     }
 
-    // Assign all living atoms to left overs.
+    assignToLeftOvers(allLiveFields, allLiveMethods, allLiveTypes);
+  }
+
+  /**
+   * Maps atoms to the given fragments.
+   *
+   * @param fragments the fragments to process, in order
+   * @param cfa an analyzer that has traced everything except {@code fragments}; it is back in the
+   *          same state when this method returns
+   * @param fields the fields that can still be exclusive to one of the fragments
+   * @param methods the methods that can still be exclusive to one of the fragments
+   * @param types the types that can still be exclusive to one of the fragments
+   */
+  private void bisect(List<Fragment> fragments, ControlFlowAnalyzer cfa,
+      Collection<JField> fields, Collection<JMethod> methods, Collection<JDeclaredType> types) {
+    // Tracing more code never makes an atom dead, hence an atom that is live without any of the
+    // fragments can not be exclusive to one of them.
+    Set<? extends JNode> liveFieldsAndMethods = cfa.getLiveFieldsAndMethods();
+    List<JField> candidateFields = new ArrayList<>();
+    for (JField field : fields) {
+      if (!liveFieldsAndMethods.contains(field) && !cfa.getFieldsWritten().contains(field)) {
+        candidateFields.add(field);
+      }
+    }
+    List<JMethod> candidateMethods = new ArrayList<>();
+    for (JMethod method : methods) {
+      if (!liveFieldsAndMethods.contains(method)) {
+        candidateMethods.add(method);
+      }
+    }
+    List<JDeclaredType> candidateTypes = new ArrayList<>();
+    for (JDeclaredType type : types) {
+      if (!cfa.getInstantiatedTypes().contains(type)) {
+        candidateTypes.add(type);
+      }
+    }
+
+    if (candidateFields.isEmpty() && candidateMethods.isEmpty() && candidateTypes.isEmpty()) {
+      return;
+    }
+
+    if (fragments.size() == 1) {
+      Fragment fragment = fragments.get(0);
+      assert fragment.isExclusive();
+      putIfAbsent(fragmentForField, fragment, candidateFields);
+      putIfAbsent(fragmentForMethod, fragment, candidateMethods);
+      putIfAbsent(fragmentForType, fragment, candidateTypes);
+      return;
+    }
+
+    int middle = fragments.size() / 2;
+    List<Fragment> firstHalf = fragments.subList(0, middle);
+    List<Fragment> secondHalf = fragments.subList(middle, fragments.size());
+    int mark = cfa.mark();
+
+    // The order matters: an atom that is only live when two fragments are both loaded is assigned
+    // to the first one.
+    traverseFromFragments(cfa, secondHalf);
+    bisect(firstHalf, cfa, candidateFields, candidateMethods, candidateTypes);
+    cfa.rollback(mark);
+
+    traverseFromFragments(cfa, firstHalf);
+    bisect(secondHalf, cfa, candidateFields, candidateMethods, candidateTypes);
+    cfa.rollback(mark);
+  }
+
+  private static void traverseFromFragments(ControlFlowAnalyzer cfa, List<Fragment> fragments) {
+    for (Fragment fragment : fragments) {
+      for (JRunAsync runAsync : fragment.getRunAsyncs()) {
+        cfa.traverseFromRunAsync(runAsync);
+      }
+    }
+  }
+
+  /**
+   * Assigns all the live atoms that are not exclusive to a fragment to the left overs.
+   */
+  private void assignToLeftOvers(Set<JField> allLiveFields, Set<JMethod> allLiveMethods,
+      Set<JDeclaredType> allLiveTypes) {
     putIfAbsent(fragmentForField, NOT_EXCLUSIVE, allLiveFields);
     putIfAbsent(fragmentForMethod, NOT_EXCLUSIVE, allLiveMethods);
     putIfAbsent(fragmentForType, NOT_EXCLUSIVE, allLiveTypes);

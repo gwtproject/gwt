@@ -335,10 +335,15 @@ public class CodeSplitter {
    */
   private ExclusivityMap computeExclusivityMapWithFixups(Collection<Fragment> exclusiveFragments) {
     ControlFlowAnalyzer completeCfa = computeCompleteCfa();
-    Map<Fragment, ControlFlowAnalyzer> notExclusiveCfaByFragment =
-        computeNotExclusiveCfaForFragments(exclusiveFragments);
-    ExclusivityMap exclusivityMap =  ExclusivityMap.computeExclusivityMap(exclusiveFragments,
-        completeCfa, notExclusiveCfaByFragment);
+    ExclusivityMap exclusivityMap;
+    if (dependencyRecorder == MultipleDependencyGraphRecorder.NULL_RECORDER) {
+      exclusivityMap = ExclusivityMap.computeExclusivityMapByBisection(exclusiveFragments,
+          completeCfa, initialSequenceCfa);
+    } else {
+      // Recording the dependency graph of each fragment requires a complete trace for each of them.
+      exclusivityMap = ExclusivityMap.computeExclusivityMap(exclusiveFragments, completeCfa,
+          computeNotExclusiveCfaForFragments(exclusiveFragments));
+    }
     exclusivityMap.fixUpLoadOrderDependencies(logger, jprogram, methodsStillInJavaScript);
     return exclusivityMap;
   }

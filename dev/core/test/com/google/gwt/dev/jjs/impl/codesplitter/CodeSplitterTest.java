@@ -39,39 +39,12 @@ import com.google.gwt.dev.js.ast.JsVisitor;
 import com.google.gwt.dev.util.Pair;
 import com.google.gwt.thirdparty.guava.common.collect.Sets;
 
-import java.util.List;
 import java.util.Set;
 
 /**
  * Unit test for {@link com.google.gwt.dev.jjs.impl.codesplitter.CodeSplitter}.
  */
 public class CodeSplitterTest extends FullCompileTestBase {
-
-  /**
-   * A {@link MultipleDependencyGraphRecorder} that does nothing.
-   */
-  private static final MultipleDependencyGraphRecorder NULL_RECORDER =
-      new MultipleDependencyGraphRecorder() {
-        @Override
-        public void close() {
-        }
-
-        @Override
-        public void endDependencyGraph() {
-        }
-
-        @Override
-        public void methodIsLiveBecause(JMethod liveMethod, List<JMethod> dependencyChain) {
-        }
-
-        @Override
-        public void open() {
-        }
-
-        @Override
-        public void startDependencyGraph(String name, String extnds) {
-        }
-      };
 
   // These will be the functions that are shared between fragments. This unit test will
   // be based for finding these function in the proper fragments.
@@ -702,8 +675,7 @@ public class CodeSplitterTest extends FullCompileTestBase {
       throws UnableToCompleteException {
     currentJjsMap = super.compileSnippetToJS(code).getLeft();
     CodeSplitter.exec(logger, jProgram, jsProgram, currentJjsMap, expectedFragmentCount,
-        leftOverMergeSize,
-       NULL_RECORDER);
+        leftOverMergeSize, MultipleDependencyGraphRecorder.NULL_RECORDER);
     return null;
   }
 

@@ -66,6 +66,7 @@ import com.google.gwt.thirdparty.guava.common.collect.Lists;
 import com.google.gwt.thirdparty.guava.common.collect.Multimap;
 import com.google.gwt.thirdparty.guava.common.collect.Sets;
 
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -84,6 +85,40 @@ public class ControlFlowAnalyzer {
      * Used to record the dependencies of a specific method.
      */
     void methodIsLiveBecause(JMethod liveMethod, List<JMethod> dependencyChain);
+  }
+
+  /**
+   * A set that logs how to undo each modification. Only modifications through {@link #add} and
+   * {@link #remove} are logged.
+   */
+  private static class UndoableSet<E> extends HashSet<E> {
+    private final List<Runnable> undoLog;
+
+    UndoableSet(Set<E> elements, List<Runnable> undoLog) {
+      this.undoLog = undoLog;
+      for (E element : elements) {
+        super.add(element);
+      }
+    }
+
+    @Override
+    public boolean add(E element) {
+      if (!super.add(element)) {
+        return false;
+      }
+      undoLog.add(() -> super.remove(element));
+      return true;
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public boolean remove(Object element) {
+      if (!super.remove(element)) {
+        return false;
+      }
+      undoLog.add(() -> super.add((E) element));
+      return true;
+    }
   }
 
   /**
@@ -844,6 +879,9 @@ public class ControlFlowAnalyzer {
         // guard against re-entrant calls. This only needs to run once.
         Set<JReferenceType> toRescue = classLiteralsToBeRescuedIfGetClassIsLive;
         classLiteralsToBeRescuedIfGetClassIsLive = null;
+        if (undoLog != null) {
+          undoLog.add(() -> classLiteralsToBeRescuedIfGetClassIsLive = toRescue);
+        }
 
         for (JReferenceType classLit : toRescue) {
           maybeRescueClassLiteral(classLit);
@@ -944,6 +982,12 @@ public class ControlFlowAnalyzer {
   private final RescueVisitor rescuer;
   private final JMethod runAsyncOnSuccess;
   private JMethod stringValueOfChar = null;
+
+  /**
+   * The actions that undo each change made since this analyzer was created, or null if it does not
+   * support {@link #rollback(int)}.
+   */
+  private List<Runnable> undoLog;
   private final Multimap<JType, JDeclaredType> representedAsNativeTypesBySupertype;
 
   public ControlFlowAnalyzer(ControlFlowAnalyzer cfa) {
@@ -985,6 +1029,43 @@ public class ControlFlowAnalyzer {
       }
     }
     representedAsNativeTypesBySupertype = representedAsNativeTypeBySuperTypeBuilder.build();
+  }
+
+  /**
+   * Returns a copy of {@code cfa} that can be restored to an earlier state, see {@link #mark()} and
+   * {@link #rollback(int)}.
+   */
+  public static ControlFlowAnalyzer createCopyWithRollback(ControlFlowAnalyzer cfa) {
+    assert cfa.argumentsToRescueIfParameterRead == null : "Not supported when pruning";
+    ControlFlowAnalyzer copy = new ControlFlowAnalyzer(cfa);
+    List<Runnable> undoLog = Lists.newArrayList();
+    copy.undoLog = undoLog;
+    copy.classLiteralsToBeRescuedIfGetClassIsLive =
+        new UndoableSet<>(copy.classLiteralsToBeRescuedIfGetClassIsLive, undoLog);
+    copy.fieldsWritten = new UndoableSet<>(copy.fieldsWritten, undoLog);
+    copy.instantiatedTypes = new UndoableSet<>(copy.instantiatedTypes, undoLog);
+    copy.liveFieldsAndMethods = new UndoableSet<>(copy.liveFieldsAndMethods, undoLog);
+    copy.liveStrings = new UndoableSet<>(copy.liveStrings, undoLog);
+    copy.membersToRescueIfTypeIsInstantiated =
+        new UndoableSet<>(copy.membersToRescueIfTypeIsInstantiated, undoLog);
+    copy.referencedTypes = new UndoableSet<>(copy.referencedTypes, undoLog);
+    return copy;
+  }
+
+  /**
+   * Returns a mark for the current state, to be passed to {@link #rollback(int)}.
+   */
+  public int mark() {
+    return undoLog.size();
+  }
+
+  /**
+   * Restores the state this analyzer had when {@code mark} was obtained.
+   */
+  public void rollback(int mark) {
+    for (int i = undoLog.size() - 1; i >= mark; i--) {
+      undoLog.remove(i).run();
+    }
   }
 
   /**

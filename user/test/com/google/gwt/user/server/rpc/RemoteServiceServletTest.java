@@ -43,6 +43,7 @@ import javax.servlet.ServletRegistration;
 import javax.servlet.SessionCookieConfig;
 import javax.servlet.SessionTrackingMode;
 import javax.servlet.descriptor.JspConfigDescriptor;
+import javax.servlet.http.HttpServletRequest;
 
 /**
  * Test some of the failure modes associated with
@@ -498,6 +499,137 @@ public class RemoteServiceServletTest extends TestCase {
 
     assertNotDeserializeFields(serializationPolicy, Baz.class);
     assertNotValidDeserialize(serializationPolicy, Baz.class);
+  }
+
+  public void testDoGetSerializationPolicy_StrongNameTraversal()
+      throws ServletException {
+    final StringBuilder requestedResource = new StringBuilder();
+    MockServletContext mockContext = new MockServletContext() {
+      @Override
+      public InputStream getResourceAsStream(String resource) {
+        requestedResource.append(resource);
+        return null;
+      }
+    };
+    RemoteServiceServlet rss = new RemoteServiceServlet();
+    rss.init(new MockServletConfig(mockContext));
+    MockHttpServletRequestContextPath mockRequest = new MockHttpServletRequestContextPath();
+    mockRequest.contextPath = "/MyModule";
+
+    SerializationPolicy policy = rss.doGetSerializationPolicy(
+        mockRequest, "http://www.google.com/MyModule/", "../../secret");
+    assertNull(policy);
+    assertEquals("no resource may be requested for an invalid strong name",
+        "", requestedResource.toString());
+  }
+
+  public void testDoGetSerializationPolicy_ContextPathBoundary()
+      throws ServletException {
+    final StringBuilder requestedResource = new StringBuilder();
+    MockServletContext mockContext = new MockServletContext() {
+      @Override
+      public InputStream getResourceAsStream(String resource) {
+        requestedResource.append(resource);
+        return null;
+      }
+    };
+    RemoteServiceServlet rss = new RemoteServiceServlet();
+    rss.init(new MockServletConfig(mockContext));
+    MockHttpServletRequestContextPath mockRequest = new MockHttpServletRequestContextPath();
+    mockRequest.contextPath = "/app";
+
+    // A sibling context that merely shares the /app prefix is not this web app.
+    assertNull(rss.doGetSerializationPolicy(
+        mockRequest, "http://www.google.com/app-evil/", "12345"));
+    assertEquals("", requestedResource.toString());
+
+    // A module below the context path still resolves, context-relative.
+    assertNull(rss.doGetSerializationPolicy(
+        mockRequest, "http://www.google.com/app/module/", "12345"));
+    assertEquals("/module/12345.gwt.rpc", requestedResource.toString());
+  }
+
+  private static class CountingRemoteServiceServlet extends RemoteServiceServlet {
+    int loadCount;
+    SerializationPolicy policyToReturn;
+
+    @Override
+    protected SerializationPolicy doGetSerializationPolicy(HttpServletRequest request,
+        String moduleBaseURL, String strongName) {
+      loadCount++;
+      return policyToReturn;
+    }
+  }
+
+  public void testGetSerializationPolicy_InvalidStrongNameNotLoadedOrCached()
+      throws ServletException {
+    CountingRemoteServiceServlet rss = new CountingRemoteServiceServlet();
+    rss.init(new MockServletConfig(new MockServletContext()));
+    rss.policyToReturn = RPC.getDefaultSerializationPolicy();
+    assertNotNull(rss.getSerializationPolicy("http://host/app/", "../../secret"));
+    assertEquals(0, rss.loadCount);
+  }
+
+  public void testGetSerializationPolicy_FallbackIsCached()
+      throws ServletException {
+    CountingRemoteServiceServlet rss = new CountingRemoteServiceServlet();
+    rss.init(new MockServletConfig(new MockServletContext()));
+    rss.policyToReturn = null;
+    assertNotNull(rss.getSerializationPolicy("http://host/app/", "invented1"));
+    assertNotNull(rss.getSerializationPolicy("http://host/app/", "invented1"));
+    assertEquals("the legacy fallback is cached, as before", 1, rss.loadCount);
+  }
+
+  public void testGetSerializationPolicy_CacheIsBounded() throws ServletException {
+    CountingRemoteServiceServlet rss = new CountingRemoteServiceServlet();
+    rss.init(new MockServletConfig(new MockServletContext()));
+    rss.policyToReturn = RPC.getDefaultSerializationPolicy();
+    for (int i = 0; i < 200; i++) {
+      rss.getSerializationPolicy("http://host/app/", "strong" + i);
+    }
+    assertEquals(200, rss.loadCount);
+    // The most recent entry is still cached.
+    rss.getSerializationPolicy("http://host/app/", "strong199");
+    assertEquals(200, rss.loadCount);
+    // The earliest entry was evicted when the bound was reached.
+    rss.getSerializationPolicy("http://host/app/", "strong0");
+    assertEquals(201, rss.loadCount);
+  }
+
+  public void testGetSerializationPolicy_CacheEvictsLeastRecentlyUsed()
+      throws ServletException {
+    CountingRemoteServiceServlet rss = new CountingRemoteServiceServlet();
+    rss.init(new MockServletConfig(new MockServletContext()));
+    rss.policyToReturn = RPC.getDefaultSerializationPolicy();
+    for (int i = 0; i < 128; i++) {
+      rss.getSerializationPolicy("http://host/app/", "strong" + i);
+    }
+    assertEquals(128, rss.loadCount);
+    // Touch the eldest entry so it is no longer least recently used.
+    rss.getSerializationPolicy("http://host/app/", "strong0");
+    assertEquals(128, rss.loadCount);
+    // One new entry evicts strong1, not the recently used strong0.
+    rss.getSerializationPolicy("http://host/app/", "strong128");
+    assertEquals(129, rss.loadCount);
+    rss.getSerializationPolicy("http://host/app/", "strong0");
+    assertEquals("recently used entry must survive eviction", 129, rss.loadCount);
+    rss.getSerializationPolicy("http://host/app/", "strong1");
+    assertEquals("least recently used entry must be evicted", 130, rss.loadCount);
+  }
+
+  public void testGetCodeServerPolicyUrl_InvalidStrongName()
+      throws ServletException {
+    System.setProperty("gwt.codeserver.port", "9999");
+    try {
+      RemoteServiceServlet rss = new RemoteServiceServlet();
+      rss.init(new MockServletConfig(new MockServletContext()));
+      assertNull(rss.getCodeServerPolicyUrl("../../secret"));
+      assertNull(rss.getCodeServerPolicyUrl(null));
+      assertEquals("http://localhost:9999/policies/abc123.gwt.rpc",
+          rss.getCodeServerPolicyUrl("abc123"));
+    } finally {
+      System.clearProperty("gwt.codeserver.port");
+    }
   }
 
   private void assertDeserializeFields(SerializationPolicy policy,

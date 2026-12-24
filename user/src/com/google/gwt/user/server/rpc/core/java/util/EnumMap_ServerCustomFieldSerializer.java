@@ -65,7 +65,22 @@ public final class EnumMap_ServerCustomFieldSerializer extends ServerCustomField
     @Override
     public EnumMap instantiateInstance(SerializationStreamReader streamReader)
         throws SerializationException {
-        return EnumMap_CustomFieldSerializer.instantiate(streamReader);
+        Object exemplar = streamReader.readObject();
+        return newEnumMap(exemplar);
+    }
+
+    private static EnumMap newEnumMap(Object exemplar) throws SerializationException {
+      if (exemplar == null) {
+        throw new SerializationException("EnumMap exemplar must not be null");
+      }
+      // instanceof, not Class.isEnum(): a constant with a class body has an
+      // anonymous subclass as its class, for which isEnum() is false.
+      if (!(exemplar instanceof Enum<?>)) {
+        throw new SerializationException(
+            "EnumMap exemplar must be an enum constant but got "
+                + exemplar.getClass().getName());
+      }
+      return new EnumMap(((Enum<?>) exemplar).getDeclaringClass());
     }
 
     /**
@@ -80,7 +95,7 @@ public final class EnumMap_ServerCustomFieldSerializer extends ServerCustomField
         Type[] expectedParameterTypes, DequeMap<TypeVariable<?>, Type> resolvedTypes)
         throws SerializationException {
       Object exemplar = streamReader.readObject(expectedParameterTypes[0], resolvedTypes);
-      return new EnumMap(exemplar.getClass());
+      return newEnumMap(exemplar);
     }
 
     @Override

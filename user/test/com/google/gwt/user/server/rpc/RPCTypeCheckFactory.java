@@ -20,6 +20,7 @@ import static com.google.gwt.user.client.rpc.impl.AbstractSerializationStream.RP
 
 import com.google.gwt.user.client.rpc.SerializationException;
 import com.google.gwt.user.client.rpc.impl.AbstractSerializationStream;
+import com.google.gwt.user.server.Base64Utils;
 import com.google.gwt.user.server.rpc.RPCTypeCheckCollectionsTest.TestHashSet;
 import com.google.gwt.user.server.rpc.impl.SerializabilityUtil;
 
@@ -449,6 +450,47 @@ public class RPCTypeCheckFactory {
       throws SerializationException {
     writeStringFromTable(generateSerializedClassString(EnumMap.class));
     write(Integer.valueOf(spoofedExemplar));
+    bodyString += "0" + RPC_SEPARATOR_CHAR; // empty map body
+  }
+
+  /** Write a null object reference. */
+  public void writeNullObject() {
+    bodyString += "0" + RPC_SEPARATOR_CHAR;
+  }
+
+  /** Write the type header for an object of the given class. */
+  public void writeObjectHeader(Class<?> clazz) {
+    writeStringFromTable(generateSerializedClassString(clazz));
+  }
+
+  /** Write a string value, as read by {@code readString()}. */
+  public void writeStringValue(String value) {
+    writeStringFromTable(value);
+  }
+
+  /** Write a boolean value, as read by {@code readBoolean()}. */
+  public void writeBooleanValue(boolean value) {
+    bodyString += (value ? "1" : "0") + RPC_SEPARATOR_CHAR;
+  }
+
+  /** Write a long value, as read by {@code readLong()}. */
+  public void writeLongValue(long value) {
+    bodyString += Base64Utils.toBase64(value) + RPC_SEPARATOR_CHAR;
+  }
+
+  /**
+   * Write a back-reference to an already-decoded object. Indexes are 1-based
+   * in decode order, so index 1 is the first object in the request (the
+   * parameter itself when it is the only object).
+   */
+  public void writeBackReference(int oneBasedIndex) {
+    bodyString += Integer.toString(-oneBasedIndex) + RPC_SEPARATOR_CHAR;
+  }
+
+  /** Write an EnumMap whose exemplar object is null. */
+  public void writeEnumMapWithNullExemplar() {
+    writeStringFromTable(generateSerializedClassString(EnumMap.class));
+    writeNullObject();
     bodyString += "0" + RPC_SEPARATOR_CHAR; // empty map body
   }
 

@@ -16,6 +16,7 @@
 
 package com.google.gwt.user.server.rpc;
 
+import com.google.gwt.core.shared.SerializableThrowable;
 import com.google.gwt.user.client.rpc.IncompatibleRemoteServiceException;
 import com.google.gwt.user.client.rpc.IsSerializable;
 import com.google.gwt.user.client.rpc.RemoteService;
@@ -45,6 +46,8 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.Vector;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
 
 /**
  * Test cases for the type checking code found in server-side RPC
@@ -205,6 +208,18 @@ public class RPCTypeCheckTest extends TestCase {
 
     @SuppressWarnings("unused")
     public static void testEnumMapTyped(EnumMap<NEnum, Integer> arg1) {
+    }
+
+    @SuppressWarnings("unused")
+    public static void testSerializableThrowable(SerializableThrowable arg1) {
+    }
+
+    @SuppressWarnings("unused")
+    public static void testNullPointerException(NullPointerException arg1) {
+    }
+
+    @SuppressWarnings("unused")
+    public static void testLogRecord(LogRecord arg1) {
     }
 
     @SuppressWarnings("unused")
@@ -549,7 +564,12 @@ public class RPCTypeCheckTest extends TestCase {
    * An enum used as the declared key type of an EnumMap parameter.
    */
   public enum NEnum implements IsSerializable {
-    A, B;
+    // A has a class body, so A.getClass() is an anonymous subclass of NEnum
+    // and Class.isEnum() is false for it; EnumMap deserialization must use
+    // instanceof Enum plus getDeclaringClass(), not isEnum()/getClass().
+    A {
+    },
+    B;
   }
 
   /**
@@ -2402,6 +2422,256 @@ public class RPCTypeCheckTest extends TestCase {
     EnumMap<NEnum, Integer> expected = new EnumMap<>(NEnum.class);
     expected.put(NEnum.B, 12345);
     assertEquals(expected, deserializedArg);
+  }
+
+  private static String generateEnumMapNullExemplar() {
+    try {
+      RPCTypeCheckFactory strFactory =
+          new RPCTypeCheckFactory(ClassesParamTestClass.class, "testEnumMap");
+      strFactory.writeEnumMapWithNullExemplar();
+      return strFactory.toString();
+    } catch (Exception e) {
+      fail(e.getMessage());
+      return null;
+    }
+  }
+
+  /** A null EnumMap exemplar must be a clean serialization error, not an NPE. */
+  public void testEnumMapNullExemplar() {
+    try {
+      RPC.decodeRequest(generateEnumMapNullExemplar());
+      fail("Expected IncompatibleRemoteServiceException from testEnumMapNullExemplar");
+    } catch (IncompatibleRemoteServiceException e) {
+      assertTrue(e.getCause() instanceof SerializationException);
+    }
+  }
+
+  private static String generateSerializableThrowable(boolean spoofStackTrace,
+      boolean spoofCause) {
+    try {
+      RPCTypeCheckFactory strFactory = new RPCTypeCheckFactory(
+          ClassesParamTestClass.class, "testSerializableThrowable");
+      strFactory.writeObjectHeader(SerializableThrowable.class);
+      strFactory.writeStringValue("boom"); // message, read by instantiate
+      strFactory.writeStringValue("java.lang.RuntimeException"); // designated type
+      strFactory.writeBooleanValue(true);
+      if (spoofStackTrace) {
+        strFactory.write(Integer.valueOf(12345));
+      } else {
+        strFactory.write(new StackTraceElement[0]);
+      }
+      if (spoofCause) {
+        strFactory.write(Integer.valueOf(67890));
+      } else {
+        strFactory.writeNullObject();
+      }
+      return strFactory.toString();
+    } catch (Exception e) {
+      fail(e.getMessage());
+      return null;
+    }
+  }
+
+  public void testSerializableThrowableValid() {
+    RPCRequest decoded = RPC.decodeRequest(generateSerializableThrowable(false, false));
+    SerializableThrowable arg = (SerializableThrowable) decoded.getParameters()[0];
+    assertEquals("boom", arg.getMessage());
+    assertEquals("java.lang.RuntimeException", arg.getDesignatedType());
+    assertEquals(0, arg.getStackTrace().length);
+    assertNull(arg.getCause());
+  }
+
+  public void testSerializableThrowableSpoofingStackTrace() {
+    try {
+      RPC.decodeRequest(generateSerializableThrowable(true, false));
+      fail("Expected IncompatibleRemoteServiceException");
+    } catch (IncompatibleRemoteServiceException e) {
+      assertEquals(SerializedTypeViolationException.class, e.getCause().getClass());
+    }
+  }
+
+  public void testSerializableThrowableSpoofingCause() {
+    try {
+      RPC.decodeRequest(generateSerializableThrowable(false, true));
+      fail("Expected IncompatibleRemoteServiceException");
+    } catch (IncompatibleRemoteServiceException e) {
+      assertEquals(SerializedTypeViolationException.class, e.getCause().getClass());
+    }
+  }
+
+  private static String generateNullPointerException(boolean spoofCause) {
+    try {
+      RPCTypeCheckFactory strFactory = new RPCTypeCheckFactory(
+          ClassesParamTestClass.class, "testNullPointerException");
+      strFactory.writeObjectHeader(NullPointerException.class);
+      strFactory.writeStringValue("npe message");
+      if (spoofCause) {
+        strFactory.write(Integer.valueOf(12345));
+      } else {
+        strFactory.writeNullObject();
+      }
+      return strFactory.toString();
+    } catch (Exception e) {
+      fail(e.getMessage());
+      return null;
+    }
+  }
+
+  public void testNullPointerExceptionValid() {
+    RPCRequest decoded = RPC.decodeRequest(generateNullPointerException(false));
+    NullPointerException arg = (NullPointerException) decoded.getParameters()[0];
+    assertEquals("npe message", arg.getMessage());
+    assertNull(arg.getCause());
+  }
+
+  public void testNullPointerExceptionSpoofingCause() {
+    try {
+      RPC.decodeRequest(generateNullPointerException(true));
+      fail("Expected IncompatibleRemoteServiceException");
+    } catch (IncompatibleRemoteServiceException e) {
+      assertEquals(SerializedTypeViolationException.class, e.getCause().getClass());
+    }
+  }
+
+  private static String generateLogRecord(String level, boolean spoofThrown) {
+    try {
+      RPCTypeCheckFactory strFactory =
+          new RPCTypeCheckFactory(ClassesParamTestClass.class, "testLogRecord");
+      strFactory.writeObjectHeader(LogRecord.class);
+      strFactory.writeStringValue(level);
+      strFactory.writeStringValue("log message");
+      strFactory.writeStringValue("test.logger");
+      strFactory.writeLongValue(12345L);
+      if (spoofThrown) {
+        strFactory.write(Integer.valueOf(12345));
+      } else {
+        strFactory.writeNullObject();
+      }
+      return strFactory.toString();
+    } catch (Exception e) {
+      fail(e.getMessage());
+      return null;
+    }
+  }
+
+  public void testLogRecordValid() {
+    RPCRequest decoded = RPC.decodeRequest(generateLogRecord("INFO", false));
+    LogRecord arg = (LogRecord) decoded.getParameters()[0];
+    assertEquals(Level.INFO, arg.getLevel());
+    assertEquals("log message", arg.getMessage());
+    assertEquals("test.logger", arg.getLoggerName());
+    assertEquals(12345L, arg.getMillis());
+    assertNull(arg.getThrown());
+  }
+
+  public void testLogRecordNullLevel() {
+    try {
+      RPC.decodeRequest(generateLogRecord(null, false));
+      fail("Expected IncompatibleRemoteServiceException");
+    } catch (IncompatibleRemoteServiceException e) {
+      assertTrue(e.getCause() instanceof SerializationException);
+    }
+  }
+
+  public void testLogRecordInvalidLevel() {
+    try {
+      RPC.decodeRequest(generateLogRecord("NOT_A_LEVEL_XYZ", false));
+      fail("Expected IncompatibleRemoteServiceException");
+    } catch (IncompatibleRemoteServiceException e) {
+      assertTrue(e.getCause() instanceof SerializationException);
+    }
+  }
+
+  public void testLogRecordSpoofingThrown() {
+    try {
+      RPC.decodeRequest(generateLogRecord("INFO", true));
+      fail("Expected IncompatibleRemoteServiceException");
+    } catch (IncompatibleRemoteServiceException e) {
+      assertEquals(SerializedTypeViolationException.class, e.getCause().getClass());
+    }
+  }
+
+  public void testEnumMapExemplarWithClassBody() {
+    // NEnum.A has a class body; it must still be accepted as the exemplar
+    // and as a key, with NEnum as the map's key type.
+    RPCRequest decoded = RPC.decodeRequest(generateEnumMapValid(NEnum.A, NEnum.B));
+    @SuppressWarnings("unchecked")
+    EnumMap<NEnum, Integer> arg = (EnumMap<NEnum, Integer>) decoded.getParameters()[0];
+    assertEquals(Integer.valueOf(12345), arg.get(NEnum.B));
+  }
+
+  private static String generateSerializableThrowableStackTrace(boolean nullArray) {
+    try {
+      RPCTypeCheckFactory strFactory = new RPCTypeCheckFactory(
+          ClassesParamTestClass.class, "testSerializableThrowable");
+      strFactory.writeObjectHeader(SerializableThrowable.class);
+      strFactory.writeStringValue("boom");
+      strFactory.writeStringValue("java.lang.RuntimeException");
+      strFactory.writeBooleanValue(true);
+      if (nullArray) {
+        strFactory.writeNullObject();
+      } else {
+        strFactory.write(new StackTraceElement[] {null});
+      }
+      strFactory.writeNullObject(); // cause
+      return strFactory.toString();
+    } catch (Exception e) {
+      fail(e.getMessage());
+      return null;
+    }
+  }
+
+  public void testSerializableThrowableNullStackTrace() {
+    try {
+      RPC.decodeRequest(generateSerializableThrowableStackTrace(true));
+      fail("Expected IncompatibleRemoteServiceException");
+    } catch (IncompatibleRemoteServiceException e) {
+      assertTrue(e.getCause() instanceof SerializationException);
+    }
+  }
+
+  public void testSerializableThrowableNullStackTraceElement() {
+    try {
+      RPC.decodeRequest(generateSerializableThrowableStackTrace(false));
+      fail("Expected IncompatibleRemoteServiceException");
+    } catch (IncompatibleRemoteServiceException e) {
+      assertTrue(e.getCause() instanceof SerializationException);
+    }
+  }
+
+  public void testSerializableThrowableSelfCause() {
+    try {
+      RPCTypeCheckFactory strFactory = new RPCTypeCheckFactory(
+          ClassesParamTestClass.class, "testSerializableThrowable");
+      strFactory.writeObjectHeader(SerializableThrowable.class);
+      strFactory.writeStringValue("boom");
+      strFactory.writeStringValue("java.lang.RuntimeException");
+      strFactory.writeBooleanValue(true);
+      strFactory.write(new StackTraceElement[0]);
+      strFactory.writeBackReference(1); // cause is the throwable itself
+      RPC.decodeRequest(strFactory.toString());
+      fail("Expected IncompatibleRemoteServiceException");
+    } catch (IncompatibleRemoteServiceException e) {
+      assertTrue(e.getCause() instanceof SerializationException);
+    } catch (Exception e) {
+      fail(e.getMessage());
+    }
+  }
+
+  public void testNullPointerExceptionSelfCause() {
+    try {
+      RPCTypeCheckFactory strFactory = new RPCTypeCheckFactory(
+          ClassesParamTestClass.class, "testNullPointerException");
+      strFactory.writeObjectHeader(NullPointerException.class);
+      strFactory.writeStringValue("npe message");
+      strFactory.writeBackReference(1); // cause is the exception itself
+      RPC.decodeRequest(strFactory.toString());
+      fail("Expected IncompatibleRemoteServiceException");
+    } catch (IncompatibleRemoteServiceException e) {
+      assertTrue(e.getCause() instanceof SerializationException);
+    } catch (Exception e) {
+      fail(e.getMessage());
+    }
   }
 
   /**

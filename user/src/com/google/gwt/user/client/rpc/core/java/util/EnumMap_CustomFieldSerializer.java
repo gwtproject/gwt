@@ -46,7 +46,12 @@ public final class EnumMap_CustomFieldSerializer extends CustomFieldSerializer<E
   public static EnumMap instantiate(SerializationStreamReader streamReader)
       throws SerializationException {
     Object exemplar = streamReader.readObject();
-    Class clazz = exemplar.getClass();
+    // instanceof, not Class.isEnum(): a constant with a class body has an
+    // anonymous subclass as its class, for which isEnum() is false.
+    if (!(exemplar instanceof Enum<?>)) {
+      throw new SerializationException("EnumMap exemplar must be an enum constant");
+    }
+    Class clazz = ((Enum<?>) exemplar).getDeclaringClass();
     return new EnumMap(clazz);
   }
   

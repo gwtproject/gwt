@@ -28,8 +28,9 @@ import java.io.InputStream;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.text.ParseException;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 import javax.servlet.ServletConfig;
 import javax.servlet.ServletException;
@@ -46,12 +47,47 @@ public class RemoteServiceServlet extends AbstractRemoteServiceServlet
     implements SerializationPolicyProvider {
 
   /**
+   * The same sanity check {@code ServerSerializationStreamReader} applies to
+   * the strong name in an RPC request. It is repeated here so that no caller
+   * of {@link #getSerializationPolicy(String, String)} or
+   * {@link #loadSerializationPolicy} can turn a crafted strong name such as
+   * {@code ../../WEB-INF/policy} into a resource path outside the module
+   * directory, or into a code-server URL outside {@code /policies/}.
+   */
+  private static final Pattern ALLOWED_STRONG_NAME = Pattern.compile("[a-zA-Z0-9_]+");
+
+  static boolean isValidStrongName(String strongName) {
+    return strongName != null && ALLOWED_STRONG_NAME.matcher(strongName).matches();
+  }
+
+  /**
+   * Whether {@code modulePath} is the context path itself or below it. A
+   * plain {@code startsWith} also accepts a sibling context that merely
+   * shares a prefix, e.g. {@code /app-evil} for context {@code /app}.
+   */
+  static boolean isPathWithinContext(String modulePath, String contextPath) {
+    if (modulePath == null) {
+      return false;
+    }
+    if (contextPath == null || contextPath.length() == 0 || "/".equals(contextPath)) {
+      return modulePath.startsWith("/");
+    }
+    return modulePath.equals(contextPath) || modulePath.startsWith(contextPath + "/");
+  }
+
+  /**
    * Loads a serialization policy stored as a servlet resource in the same
    * ServletContext as this servlet. Returns null if not found.
    * (Used by HybridServiceServlet.)
    */
   static SerializationPolicy loadSerializationPolicy(HttpServlet servlet,
       HttpServletRequest request, String moduleBaseURL, String strongName) {
+    if (!isValidStrongName(strongName)) {
+      // Do not log the strong name itself: it is attacker-controlled and
+      // may contain newlines or other log-forging content.
+      servlet.log("ERROR: Invalid serialization policy strong name");
+      return null;
+    }
     // The request can tell you the path of the web app relative to the
     // container root.
     String contextPath = request.getContextPath();
@@ -73,7 +109,7 @@ public class RemoteServiceServlet extends AbstractRemoteServiceServlet
      * itself. If you need to implement a scheme different than this, override
      * this method.
      */
-    if (modulePath == null || !modulePath.startsWith(contextPath)) {
+    if (!isPathWithinContext(modulePath, contextPath)) {
       String message = "ERROR: The module path requested, "
           + modulePath
           + ", is not in the same web application as this servlet, "
@@ -83,7 +119,8 @@ public class RemoteServiceServlet extends AbstractRemoteServiceServlet
     } else {
       // Strip off the context path from the module base URL. It should be a
       // strict prefix.
-      String contextRelativePath = modulePath.substring(contextPath.length());
+      String contextRelativePath = "/".equals(contextPath) ? modulePath
+          : modulePath.substring(contextPath == null ? 0 : contextPath.length());
 
       String serializationPolicyFilePath = SerializationPolicyLoader.getSerializationPolicyFileName(contextRelativePath
           + strongName);
@@ -155,10 +192,28 @@ public class RemoteServiceServlet extends AbstractRemoteServiceServlet
       new SerializationPolicyClient(5000, 5000);
 
   /**
+   * Upper bound for {@link #serializationPolicyCache}. moduleBaseURL and
+   * strongName are client-supplied, so without a bound an attacker could
+   * grow the cache without limit by inventing strong names. A real
+   * deployment has a handful of permutations; the cache is an access-order
+   * {@link LinkedHashMap} that evicts its least recently used entry once it
+   * holds this many policies, so legitimate entries are not all dropped
+   * when the bound is reached.
+   */
+  private static final int MAX_CACHED_SERIALIZATION_POLICIES = 128;
+
+  /**
    * A cache of moduleBaseURL and serialization policy strong name to
    * {@link SerializationPolicy}.
    */
-  private final Map<String, SerializationPolicy> serializationPolicyCache = new HashMap<String, SerializationPolicy>();
+  private final Map<String, SerializationPolicy> serializationPolicyCache =
+      new LinkedHashMap<String, SerializationPolicy>(16, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(
+            Map.Entry<String, SerializationPolicy> eldest) {
+          return size() > MAX_CACHED_SERIALIZATION_POLICIES;
+        }
+      };
 
   /**
    * The implementation of the service.
@@ -245,10 +300,11 @@ public class RemoteServiceServlet extends AbstractRemoteServiceServlet
         return null;
       }
       String contextPath = getThreadLocalRequest().getContextPath();
-      if (!path.startsWith(contextPath)) {
+      if (!isPathWithinContext(path, contextPath)) {
         return null;
       }
-      return path.substring(contextPath.length());
+      return "/".equals(contextPath)
+          ? path : path.substring(contextPath == null ? 0 : contextPath.length());
     } catch (URISyntaxException e) {
       return null;
     }
@@ -257,6 +313,13 @@ public class RemoteServiceServlet extends AbstractRemoteServiceServlet
   @Override
   public final SerializationPolicy getSerializationPolicy(String moduleBaseURL,
       String strongName) {
+    if (!isValidStrongName(strongName)) {
+      // Do not let an invalid strong name reach a resource lookup, the code
+      // server, or the cache. The strong name is omitted from the log
+      // because it is attacker-controlled content.
+      log("WARNING: Invalid serialization policy strong name");
+      return RPC.getDefaultSerializationPolicy();
+    }
 
     SerializationPolicy serializationPolicy = getCachedSerializationPolicy(
         moduleBaseURL, strongName);
@@ -286,8 +349,9 @@ public class RemoteServiceServlet extends AbstractRemoteServiceServlet
       serializationPolicy = RPC.getDefaultSerializationPolicy();
     }
 
-    // This could cache null or an actual instance. Either way we will not
-    // attempt to lookup the policy again.
+    // Cache the result, including the legacy fallback, as before: the
+    // bounded LRU cache keeps client-invented keys from growing it without
+    // limit, and an evicted fallback is simply looked up again.
     putCachedSerializationPolicy(moduleBaseURL, strongName, serializationPolicy);
 
     return serializationPolicy;
@@ -468,7 +532,10 @@ public class RemoteServiceServlet extends AbstractRemoteServiceServlet
    * @return the URL to use or {@code null} if no request should be made.
    */
   protected String getCodeServerPolicyUrl(String strongName) {
-    if (codeServerPort <= 0) {
+    // Re-validate here rather than trusting callers: the strong name is
+    // concatenated into the URL path, so a value such as ../../secret must
+    // never reach it. Valid strong names need no URL normalization.
+    if (codeServerPort <= 0 || !isValidStrongName(strongName)) {
       return null;
     }
     return "http://localhost:" + codeServerPort + "/policies/" + strongName + ".gwt.rpc";
@@ -541,14 +608,16 @@ public class RemoteServiceServlet extends AbstractRemoteServiceServlet
   private SerializationPolicy getCachedSerializationPolicy(
       String moduleBaseURL, String strongName) {
     synchronized (serializationPolicyCache) {
-      return serializationPolicyCache.get(moduleBaseURL + strongName);
+      return serializationPolicyCache.get(moduleBaseURL + '\0' + strongName);
     }
   }
 
   private void putCachedSerializationPolicy(String moduleBaseURL,
       String strongName, SerializationPolicy serializationPolicy) {
     synchronized (serializationPolicyCache) {
-      serializationPolicyCache.put(moduleBaseURL + strongName,
+      // Eviction of the least recently used entry past the bound is handled
+      // by the cache map itself; see MAX_CACHED_SERIALIZATION_POLICIES.
+      serializationPolicyCache.put(moduleBaseURL + '\0' + strongName,
           serializationPolicy);
     }
   }

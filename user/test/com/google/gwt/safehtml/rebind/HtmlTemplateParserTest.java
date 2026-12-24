@@ -263,6 +263,36 @@ public final class HtmlTemplateParserTest extends TestCase {
         "<meta http-equiv=\"{0}\" content=\"{1}\">", "<meta http-equiv=\"{0}\" content=\"{1}");
   }
 
+  public void testParseTemplate_templateVariableInSrcdocFails() {
+    assertParseFails("Template variables in srcdoc attribute are not supported: ",
+        "<iframe srcdoc=\"{0}\"></iframe>", "<iframe srcdoc=\"{0}");
+  }
+
+  public void testParseTemplate_urlAttributesNotInParserTable()
+      throws UnableToCompleteException {
+    // formaction, xlink:href, ping and poster are URL-valued but missing
+    // from the stream HTML parser's table; they must still be URL contexts
+    // so String parameters are URI-sanitized.
+    assertParseTemplateResult(
+        "[L(<button formaction='), P((URL_ATTRIBUTE_ENTIRE,button,formaction),0), L('>x</button>)]",
+        "<button formaction='{0}'>x</button>");
+    assertParseTemplateResult(
+        "[L(<svg><a xlink:href='), P((URL_ATTRIBUTE_ENTIRE,a,xlink:href),0), "
+            + "L('><text>x</text></a></svg>)]",
+        "<svg><a xlink:href='{0}'><text>x</text></a></svg>");
+    assertParseTemplateResult(
+        "[L(<a ping='), P((URL_ATTRIBUTE_ENTIRE,a,ping),0), L('>x</a>)]",
+        "<a ping='{0}'>x</a>");
+    assertParseTemplateResult(
+        "[L(<video poster='), P((URL_ATTRIBUTE_ENTIRE,video,poster),0), L('></video>)]",
+        "<video poster='{0}'></video>");
+    // A parameter that is not at the start cannot choose the scheme.
+    assertParseTemplateResult(
+        "[L(<button formaction='/go/), P((ATTRIBUTE_VALUE,button,formaction),0), "
+            + "L('>x</button>)]",
+        "<button formaction='/go/{0}'>x</button>");
+  }
+
   private void assertParseFails(
       String expectedError, final String template, final String failAtPrefix) {
     UnitTestTreeLogger.Builder loggerBuilder = new UnitTestTreeLogger.Builder();

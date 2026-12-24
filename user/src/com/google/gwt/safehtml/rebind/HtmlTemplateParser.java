@@ -278,13 +278,25 @@ final class HtmlTemplateParser {
                 + getTemplateParsedSoFar());
         throw new UnableToCompleteException();
       }
+      if ("srcdoc".equals(attribute)) {
+        // The srcdoc attribute value is parsed as a nested HTML document, so
+        // HTML-escaping a String parameter does not make it safe: the browser
+        // entity-decodes the attribute and parses the result as markup in a
+        // same-origin document. Reject template variables here, as for the
+        // content attribute of meta tags.
+        logger.log(TreeLogger.ERROR,
+            "Template variables in srcdoc attribute are not supported: "
+                + getTemplateParsedSoFar());
+        throw new UnableToCompleteException();
+      }
       if ("meta".equals(tag) && "content".equals(attribute)) {
         logger.log(TreeLogger.ERROR,
             "Template variables in content attribute of meta tag are not supported: "
                 + getTemplateParsedSoFar());
         throw new UnableToCompleteException();
       }
-      if (streamHtmlParser.isUrlStart()) {
+      if (streamHtmlParser.isUrlStart()
+          || (isUrlAttribute(attribute) && (lookBehind == '"' || lookBehind == '\''))) {
         // Note that we have established above that the attribute is quoted.
         // Furthermore, we have ruled out template variables in the content
         // attribute of a meta tag, which is the only case where isUrlStart()
@@ -324,6 +336,20 @@ final class HtmlTemplateParser {
     logger.log(TreeLogger.ERROR,
         "unhandeled/illegal parse state" + streamHtmlParser.getState());
     throw new UnableToCompleteException();
+  }
+
+  /**
+   * URL-valued attributes that the stream HTML parser's (HTML4-era) table
+   * does not recognize, so {@code isUrlStart()} is false for them and a
+   * String parameter would only be HTML-escaped, leaving a
+   * {@code javascript:} value intact. Treat them as URL contexts so the
+   * value is URI-sanitized like href/src.
+   */
+  private static boolean isUrlAttribute(String attribute) {
+    return "formaction".equals(attribute)
+        || "xlink:href".equals(attribute)
+        || "ping".equals(attribute)
+        || "poster".equals(attribute);
   }
 
   /**

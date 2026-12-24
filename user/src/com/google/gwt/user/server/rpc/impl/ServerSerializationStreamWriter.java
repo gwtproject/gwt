@@ -760,7 +760,8 @@ public final class ServerSerializationStreamWriter extends
         oos.close();
 
         byte[] serializedData = baos.toByteArray();
-        String encodedData = Base64Utils.toBase64(serializedData);
+        String encodedData = EnhancedClassData.encode(instanceClass, serializedData,
+            serializationPolicy.getEnhancedClassSignatureHandler());
         writeString(encodedData);
       } catch (IllegalAccessException e) {
         throw new SerializationException(e);

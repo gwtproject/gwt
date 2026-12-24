@@ -16,6 +16,7 @@
 package com.google.gwt.user.server.rpc.impl;
 
 import com.google.gwt.user.client.rpc.SerializationException;
+import com.google.gwt.user.server.rpc.EnhancedClassSignatureHandler;
 import com.google.gwt.user.server.rpc.SerializationPolicy;
 
 import java.util.Collections;
@@ -55,6 +56,7 @@ public class StandardSerializationPolicy extends SerializationPolicy implements
 
   private final Map<Class<?>, Set<String>> clientFields;
   private final Map<Class<?>, Boolean> deserializationWhitelist;
+  private final EnhancedClassSignatureHandler enhancedClassSignatureHandler;
   private final Map<Class<?>, Boolean> serializationWhitelist;
   private final boolean shouldSerializeFinalFields;
   private final Map<Class<?>, String> typeIds;
@@ -92,6 +94,21 @@ public class StandardSerializationPolicy extends SerializationPolicy implements
       Map<Class<?>, String> obfuscatedTypeIds,
       Map<Class<?>, Set<String>> clientFields,
       boolean shouldSerializeFinalFields) {
+    this(serializationWhitelist, deserializationWhitelist, obfuscatedTypeIds,
+        clientFields, shouldSerializeFinalFields, null);
+  }
+
+  /**
+   * Constructs a {@link SerializationPolicy} from several {@link Map}s, with a handler that signs
+   * the server-only data of the classes in {@code clientFields}.
+   */
+  public StandardSerializationPolicy(
+      Map<Class<?>, Boolean> serializationWhitelist,
+      Map<Class<?>, Boolean> deserializationWhitelist,
+      Map<Class<?>, String> obfuscatedTypeIds,
+      Map<Class<?>, Set<String>> clientFields,
+      boolean shouldSerializeFinalFields,
+      EnhancedClassSignatureHandler enhancedClassSignatureHandler) {
     if (serializationWhitelist == null || deserializationWhitelist == null) {
       throw new NullPointerException("whitelist");
     }
@@ -101,6 +118,7 @@ public class StandardSerializationPolicy extends SerializationPolicy implements
     this.typeIds = obfuscatedTypeIds;
     this.clientFields = clientFields;
     this.shouldSerializeFinalFields = shouldSerializeFinalFields;
+    this.enhancedClassSignatureHandler = enhancedClassSignatureHandler;
 
     for (Map.Entry<Class<?>, String> entry : obfuscatedTypeIds.entrySet()) {
       assert entry.getKey() != null : "null key";
@@ -130,6 +148,11 @@ public class StandardSerializationPolicy extends SerializationPolicy implements
     }
     Set<String> fieldNames = clientFields.get(clazz);
     return fieldNames == null ? null : Collections.unmodifiableSet(fieldNames);
+  }
+
+  @Override
+  public EnhancedClassSignatureHandler getEnhancedClassSignatureHandler() {
+    return enhancedClassSignatureHandler;
   }
 
   @Override

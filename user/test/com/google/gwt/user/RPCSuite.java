@@ -22,6 +22,7 @@ import com.google.gwt.user.client.rpc.CollectionsTestWithTypeObfuscation;
 import com.google.gwt.user.client.rpc.CoreJavaTest;
 import com.google.gwt.user.client.rpc.CustomFieldSerializerTest;
 import com.google.gwt.user.client.rpc.CustomFieldSerializerTestWithTypeObfuscation;
+import com.google.gwt.user.client.rpc.EnhancedClassesTest;
 import com.google.gwt.user.client.rpc.EnumsTest;
 import com.google.gwt.user.client.rpc.EnumsTestWithTypeObfuscation;
 import com.google.gwt.user.client.rpc.ExceptionsTest;
@@ -68,6 +69,7 @@ public class RPCSuite {
 
     // GWTTestCases
     suite.addTestSuite(ValueTypesTest.class);
+    suite.addTestSuite(EnhancedClassesTest.class);
     suite.addTestSuite(EnumsTest.class);
     suite.addTestSuite(FinalFieldsFalseTest.class);
     suite.addTestSuite(InheritanceTest.class);

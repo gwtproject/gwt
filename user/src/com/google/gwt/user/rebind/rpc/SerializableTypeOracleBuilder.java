@@ -886,7 +886,8 @@ public class SerializableTypeOracleBuilder {
         logger.log(TreeLogger.WARN, "The class " + type.getQualifiedSourceName() + " has " +
                 "JPA/JDO annotations or is explicitly configured as an enhanced class using the " +
                 "configuration property rpc.enhancedClasses. This makes the server vulnerable " +
-                "to an issue with deserialization of unsafe data. See " +
+                "to an issue with deserialization of unsafe data, unless the service overrides " +
+                "RemoteServiceServlet.getEnhancedClassSignatureHandler(). See " +
                 "https://github.com/gwtproject/gwt/issues/9709 for more information.");
         type.setEnhanced();
       }

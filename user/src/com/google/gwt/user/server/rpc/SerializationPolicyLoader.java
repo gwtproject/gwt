@@ -60,7 +60,9 @@ public final class SerializationPolicyLoader {
 
   /**
    * Flag to enable using enhanced classes, for applications that need them and are taking
-   * appropriate steps to secure them. Defaults to false.
+   * appropriate steps to secure them. Defaults to false. Services that return a handler from
+   * {@link RemoteServiceServlet#getEnhancedClassSignatureHandler()} can use enhanced classes
+   * without this flag.
    */
   public static final boolean ENABLE_ENHANCED_CLASSES = "true".equals(System.getProperty(ENABLE_GWT_ENHANCED_CLASSES_PROPERTY));
 
@@ -122,6 +124,29 @@ public final class SerializationPolicyLoader {
    */
   public static SerializationPolicy loadFromStream(InputStream inputStream,
       List<ClassNotFoundException> classNotFoundExceptions) throws IOException,
+      ParseException {
+    return loadFromStream(inputStream, classNotFoundExceptions, null);
+  }
+
+  /**
+   * Loads a SerializationPolicy from an input stream and optionally records any
+   * {@link ClassNotFoundException}s. The policy uses the given handler to sign the server-only data
+   * of enhanced classes.
+   *
+   * @param inputStream stream to load the SerializationPolicy from.
+   * @param classNotFoundExceptions if not <code>null</code>, all of the
+   *          {@link ClassNotFoundException}s thrown while loading this
+   *          serialization policy will be added to this list
+   * @param enhancedClassSignatureHandler the handler to sign the data with, or <code>null</code> to
+   *          not sign it
+   * @return a {@link SerializationPolicy} loaded from the input stream.
+   *
+   * @throws IOException if an error occurs while reading the stream
+   * @throws ParseException if the input stream is not properly formatted
+   */
+  public static SerializationPolicy loadFromStream(InputStream inputStream,
+      List<ClassNotFoundException> classNotFoundExceptions,
+      EnhancedClassSignatureHandler enhancedClassSignatureHandler) throws IOException,
       ParseException {
 
     if (inputStream == null) {
@@ -238,7 +263,7 @@ public final class SerializationPolicyLoader {
     }
 
     return new StandardSerializationPolicy(whitelistSer, whitelistDeser,
-        typeIds, clientFields, shouldSerializeFinalFields);
+        typeIds, clientFields, shouldSerializeFinalFields, enhancedClassSignatureHandler);
   }
 
   private SerializationPolicyLoader() {

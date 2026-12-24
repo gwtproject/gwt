@@ -15,6 +15,9 @@
 <module>
   <inherits name='com.google.gwt.user.User' />
 
+  <extend-configuration-property name='rpc.enhancedClasses'
+    value='com.google.gwt.user.client.rpc.EnhancedClassesTestService.Entity' />
+
   <servlet path='/echo' class='com.google.gwt.user.server.rpc.MixedSerializableEchoServiceImpl' />
   <servlet path='/collections'
     class='com.google.gwt.user.server.rpc.CollectionsTestServiceImpl' />
@@ -24,6 +27,8 @@
     class='com.google.gwt.user.server.rpc.CustomFieldSerializerTestServiceImpl' />
   <servlet path='/enums'
     class='com.google.gwt.user.server.rpc.EnumsTestServiceImpl' />
+  <servlet path='/enhancedclasses'
+    class='com.google.gwt.user.server.rpc.EnhancedClassesTestServiceImpl' />
   <servlet path='/exceptions'
     class='com.google.gwt.user.server.rpc.ExceptionsTestServiceImpl' />
   <servlet path='/inheritance'

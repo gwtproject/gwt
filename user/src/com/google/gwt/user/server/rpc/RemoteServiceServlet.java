@@ -52,6 +52,18 @@ public class RemoteServiceServlet extends AbstractRemoteServiceServlet
    */
   static SerializationPolicy loadSerializationPolicy(HttpServlet servlet,
       HttpServletRequest request, String moduleBaseURL, String strongName) {
+    return loadSerializationPolicy(servlet, request, moduleBaseURL, strongName, null);
+  }
+
+  /**
+   * Loads a serialization policy stored as a servlet resource in the same
+   * ServletContext as this servlet. Returns null if not found. If a signature
+   * handler is given, the policy uses it for the server-only data of enhanced
+   * classes.
+   */
+  private static SerializationPolicy loadSerializationPolicy(HttpServlet servlet,
+      HttpServletRequest request, String moduleBaseURL, String strongName,
+      EnhancedClassSignatureHandler enhancedClassSignatureHandler) {
     // The request can tell you the path of the web app relative to the
     // container root.
     String contextPath = request.getContextPath();
@@ -95,15 +107,18 @@ public class RemoteServiceServlet extends AbstractRemoteServiceServlet
         if (is != null) {
           try {
             serializationPolicy = SerializationPolicyLoader.loadFromStream(is,
-                null);
-            if (serializationPolicy.hasClientFields()) {
+                null, enhancedClassSignatureHandler);
+            if (serializationPolicy.hasClientFields()
+                && enhancedClassSignatureHandler == null) {
               if (ENABLE_ENHANCED_CLASSES) {
                 servlet.log("WARNING: Service deserializes enhanced JPA/JDO classes, which is " +
-                        "unsafe. See https://github.com/gwtproject/gwt/issues/9709 for more " +
+                        "unsafe. Override getEnhancedClassSignatureHandler() to make this safe. " +
+                        "See https://github.com/gwtproject/gwt/issues/9709 for more " +
                         "detail on the vulnerability that this presents.");
               } else {
                 servlet.log("ERROR: Service deserializes enhanced JPA/JDO classes, which is " +
-                        "unsafe. Review build logs to see which classes are affected, or set " +
+                        "unsafe. Review build logs to see which classes are affected. Override " +
+                        "getEnhancedClassSignatureHandler() to make this safe, or set " +
                         ENABLE_GWT_ENHANCED_CLASSES_PROPERTY + " to true to allow using this " +
                         "service. See https://github.com/gwtproject/gwt/issues/9709 for more " +
                         "detail.");
@@ -450,7 +465,42 @@ public class RemoteServiceServlet extends AbstractRemoteServiceServlet
    */
   protected SerializationPolicy doGetSerializationPolicy(
       HttpServletRequest request, String moduleBaseURL, String strongName) {
-    return RemoteServiceServlet.loadSerializationPolicy(this, request, moduleBaseURL, strongName);
+    return RemoteServiceServlet.loadSerializationPolicy(this, request, moduleBaseURL,
+        strongName, getEnhancedClassSignatureHandler());
+  }
+
+  /**
+   * Override this method to let clients receive enhanced JPA/JDO classes and send them back. The
+   * returned handler signs the fields that the client does not know about, so that the server only
+   * deserializes data that it has written itself. The default implementation returns null. In that
+   * case the data is not signed, and services that use enhanced classes are refused unless the
+   * system property {@value SerializationPolicyLoader#ENABLE_GWT_ENHANCED_CLASSES_PROPERTY} is
+   * true.
+   *
+   * <p>This is called each time a serialization policy is loaded, so it must not create a new key
+   * for each call. Servlets that exchange the same objects must use the same key. For example, with
+   * a key that lasts until the web application is restarted (use {@link
+   * HmacEnhancedClassSignatureHandler#HmacEnhancedClassSignatureHandler(byte[])} if clients can
+   * reach more than one server, or must be able to continue after a restart):
+   *
+   * <pre>
+   * private static final EnhancedClassSignatureHandler HANDLER =
+   *     new HmacEnhancedClassSignatureHandler();
+   *
+   * &#64;Override
+   * protected EnhancedClassSignatureHandler getEnhancedClassSignatureHandler() {
+   *   return HANDLER;
+   * }
+   * </pre>
+   *
+   * <p>Services that override {@link #doGetSerializationPolicy} without calling super must also
+   * pass the handler to {@link SerializationPolicyLoader#loadFromStream(InputStream,
+   * java.util.List, EnhancedClassSignatureHandler)}.
+   *
+   * @return the handler for this service, or null to not sign the data
+   */
+  protected EnhancedClassSignatureHandler getEnhancedClassSignatureHandler() {
+    return null;
   }
 
   /**
@@ -494,7 +544,7 @@ public class RemoteServiceServlet extends AbstractRemoteServiceServlet
         RemoteServiceServlet.this.log(message, throwable);
       }
     };
-    return CODE_SERVER_CLIENT.loadPolicy(url, adapter);
+    return CODE_SERVER_CLIENT.loadPolicy(url, getEnhancedClassSignatureHandler(), adapter);
   }
 
   /**

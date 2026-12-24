@@ -26,6 +26,7 @@ import java.io.Serializable;
 import java.io.UnsupportedEncodingException;
 import java.net.MalformedURLException;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.util.Enumeration;
 import java.util.EventListener;
 import java.util.Map;
@@ -498,6 +499,44 @@ public class RemoteServiceServletTest extends TestCase {
 
     assertNotDeserializeFields(serializationPolicy, Baz.class);
     assertNotValidDeserialize(serializationPolicy, Baz.class);
+  }
+
+  /**
+   * A policy with enhanced classes is refused, unless the service signs the server-only data of
+   * those classes.
+   */
+  public void testDoGetSerializationPolicy_EnhancedClasses() throws ServletException {
+    MockServletContext mockContext = new MockServletContext() {
+      @Override
+      public InputStream getResourceAsStream(String resource) {
+        String payLoad = SerializationPolicyLoader.CLIENT_FIELDS_KEYWORD + ","
+            + Foo.class.getName() + ",name\n" + Foo.class.getName() + ",true\n";
+        return new ByteArrayInputStream(payLoad.getBytes(StandardCharsets.UTF_8));
+      }
+    };
+    MockHttpServletRequestContextPath mockRequest = new MockHttpServletRequestContextPath();
+    mockRequest.contextPath = "/MyModule";
+
+    RemoteServiceServlet unsigned = new RemoteServiceServlet();
+    unsigned.init(new MockServletConfig(mockContext));
+    assertNull(unsigned.doGetSerializationPolicy(mockRequest,
+        "http://www.google.com/MyModule", "12345"));
+    assertTrue(mockContext.messageLogged.contains("getEnhancedClassSignatureHandler"));
+
+    mockContext.messageLogged = null;
+    final EnhancedClassSignatureHandler handler = new HmacEnhancedClassSignatureHandler();
+    RemoteServiceServlet signed = new RemoteServiceServlet() {
+      @Override
+      protected EnhancedClassSignatureHandler getEnhancedClassSignatureHandler() {
+        return handler;
+      }
+    };
+    signed.init(new MockServletConfig(mockContext));
+    SerializationPolicy policy = signed.doGetSerializationPolicy(mockRequest,
+        "http://www.google.com/MyModule", "12345");
+    assertNull(mockContext.messageLogged);
+    assertTrue(policy.hasClientFields());
+    assertSame(handler, policy.getEnhancedClassSignatureHandler());
   }
 
   private void assertDeserializeFields(SerializationPolicy policy,

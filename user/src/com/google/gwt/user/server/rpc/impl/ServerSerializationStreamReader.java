@@ -797,7 +797,8 @@ public final class ServerSerializationStreamReader extends AbstractSerialization
       try {
         String encodedData = readString();
         if (encodedData != null) {
-          byte[] serializedData = Base64Utils.fromBase64(encodedData);
+          byte[] serializedData = EnhancedClassData.decode(instanceClass, encodedData,
+              serializationPolicy.getEnhancedClassSignatureHandler());
           ByteArrayInputStream baos = new ByteArrayInputStream(serializedData);
           ObjectInputStream ois = new ObjectInputStream(baos);
 

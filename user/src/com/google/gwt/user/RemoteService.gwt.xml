@@ -100,7 +100,9 @@
 
       This remains enabled by default for backwards compatibility. The server
       separately refuses serialization policies with enhanced classes unless
-      the application explicitly enables them at runtime.
+      the service signs the server-only data, see
+      RemoteServiceServlet.getEnhancedClassSignatureHandler(), or the
+      application explicitly enables them at runtime.
   -->
   <define-configuration-property name="rpc.enhancedClasses.enabled"
       is-multi-valued="false"/>

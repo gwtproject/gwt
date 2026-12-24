@@ -25,6 +25,8 @@ import com.google.gwt.user.server.Base64Test;
 import com.google.gwt.user.server.UtilTest;
 import com.google.gwt.user.server.rpc.AbstractXsrfProtectedServiceServletTest;
 import com.google.gwt.user.server.rpc.DequeMapTest;
+import com.google.gwt.user.server.rpc.EnhancedClassSignatureTest;
+import com.google.gwt.user.server.rpc.HmacEnhancedClassSignatureHandlerTest;
 import com.google.gwt.user.server.rpc.RPCRequestTest;
 import com.google.gwt.user.server.rpc.RPCServletUtilsTest;
 import com.google.gwt.user.server.rpc.RPCTest;
@@ -58,6 +60,8 @@ public class RpcJreSuite {
     TestSuite suite = new TestSuite("Non-browser tests for com.google.gwt.user.client.rpc");
     suite.addTestSuite(BlacklistTypeFilterTest.class);
     suite.addTestSuite(DequeMapTest.class);
+    suite.addTestSuite(EnhancedClassSignatureTest.class);
+    suite.addTestSuite(HmacEnhancedClassSignatureHandlerTest.class);
     suite.addTestSuite(SerializationUtilsTest.class);
     suite.addTestSuite(SerializableTypeOracleBuilderTest.class);
     suite.addTestSuite(TypeHierarchyUtilsTest.class);

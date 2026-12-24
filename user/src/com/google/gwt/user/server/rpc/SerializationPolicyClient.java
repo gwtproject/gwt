@@ -43,7 +43,8 @@ class SerializationPolicyClient {
     this.readTimeout = readTimeoutMs;
   }
 
-  SerializationPolicy loadPolicy(String url, Logger logger) {
+  SerializationPolicy loadPolicy(String url,
+      EnhancedClassSignatureHandler enhancedClassSignatureHandler, Logger logger) {
     URL urlObj;
     try {
       urlObj = new URL(url);
@@ -70,7 +71,7 @@ class SerializationPolicyClient {
       return null;
     }
 
-    return readPolicy(in, url, logger);
+    return readPolicy(in, url, enhancedClassSignatureHandler, logger);
   }
 
   /**
@@ -80,10 +81,11 @@ class SerializationPolicyClient {
    * @return the policy or null if unavailable.
    */
   private static SerializationPolicy readPolicy(InputStream in, String sourceName,
-      Logger logger) {
+      EnhancedClassSignatureHandler enhancedClassSignatureHandler, Logger logger) {
     try {
       List<ClassNotFoundException> errs = new ArrayList<ClassNotFoundException>();
-      SerializationPolicy policy = SerializationPolicyLoader.loadFromStream(in, errs);
+      SerializationPolicy policy = SerializationPolicyLoader.loadFromStream(in, errs,
+          enhancedClassSignatureHandler);
       logger.logInfo("Downloaded serialization policy from " + sourceName);
 
       if (!errs.isEmpty()) {

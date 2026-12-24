@@ -42,6 +42,17 @@ public abstract class SerializationPolicy {
   }
   
   /**
+   * Returns the handler that signs the server-only data of enhanced classes, or null if that data
+   * is not signed. A policy that has client fields but no signature handler makes the server
+   * deserialize any data that the client sends.
+   *
+   * @return the signature handler, or null
+   */
+  public EnhancedClassSignatureHandler getEnhancedClassSignatureHandler() {
+    return null;
+  }
+
+  /**
    * Returns <code>true</code> if the class' fields should be deserialized.
    * 
    * @param clazz the class to test

@@ -284,7 +284,9 @@ final class HtmlTemplateParser {
                 + getTemplateParsedSoFar());
         throw new UnableToCompleteException();
       }
-      if (streamHtmlParser.isUrlStart()) {
+      boolean atUrlStart = streamHtmlParser.isUrlStart();
+      boolean afterLiteralPrefix = false;
+      if (atUrlStart) {
         // Note that we have established above that the attribute is quoted.
         // Furthermore, we have ruled out template variables in the content
         // attribute of a meta tag, which is the only case where isUrlStart()
@@ -293,10 +295,22 @@ final class HtmlTemplateParser {
         Preconditions.checkState(lookBehind == '"' || lookBehind == '\'',
             "At the start of a quoted attribute, lookBehind should be a quote character; at %s",
             getTemplateParsedSoFar());
+      } else if (streamHtmlParser.getAttributeType() == HtmlParser.ATTR_TYPE.URI
+          && !hasUrlSchemeDelimiter(streamHtmlParser.getValue())) {
+        // A URL parameter is only safe to leave unsanitized once the literal
+        // prefix fixes the scheme or starts a non-scheme reference. Leading
+        // whitespace can be present in the template, and browsers strip it
+        // before parsing the URL, so a parameter after whitespace can still
+        // choose the scheme. Entities are skipped because they may decode to
+        // whitespace or delimiters.
+        atUrlStart = true;
+        afterLiteralPrefix = true;
+      }
+      if (atUrlStart) {
         // If the character immediately succeeding the template parameter is
         // a quote that matches the one that started the attribute, we know
         // that the parameter comprises the entire attribute.
-        if (lookAhead == lookBehind) {
+        if (!afterLiteralPrefix && lookAhead == lookBehind) {
           return new HtmlContext(HtmlContext.Type.URL_ATTRIBUTE_ENTIRE, tag, attribute);
         } else {
           return new HtmlContext(HtmlContext.Type.URL_ATTRIBUTE_START, tag, attribute);
@@ -324,6 +338,32 @@ final class HtmlTemplateParser {
     logger.log(TreeLogger.ERROR,
         "unhandeled/illegal parse state" + streamHtmlParser.getState());
     throw new UnableToCompleteException();
+  }
+
+  /**
+   * Returns true if the attribute value contains a character that fixes the
+   * scheme or introduces a non-scheme URL reference.
+   */
+  private static boolean hasUrlSchemeDelimiter(String value) {
+    if (value == null) {
+      return false;
+    }
+    int i = 0;
+    while (i < value.length()) {
+      char c = value.charAt(i);
+      if (c == '&') {
+        int entityEnd = value.indexOf(';', i + 1);
+        if (entityEnd != -1) {
+          i = entityEnd + 1;
+          continue;
+        }
+      }
+      if (c == ':' || c == '/' || c == '?' || c == '#') {
+        return true;
+      }
+      i++;
+    }
+    return false;
   }
 
   /**

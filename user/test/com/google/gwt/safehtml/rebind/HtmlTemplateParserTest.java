@@ -159,6 +159,45 @@ public final class HtmlTemplateParserTest extends TestCase {
         "<div onClick=alert() class=\"{0}\">");
   }
 
+  public void testParseTemplate_urlAttributeWithLeadingWhitespace()
+      throws UnableToCompleteException {
+    // Browsers strip leading whitespace before parsing a URL, so a parameter
+    // after whitespace can still choose the scheme.
+    assertParseTemplateResult(
+        "[L(<a href=\" ), P((URL_ATTRIBUTE_START,a,href),0), L(\">)]",
+        "<a href=\" {0}\">");
+    assertParseTemplateResult(
+        "[L(<a href=\"\t), P((URL_ATTRIBUTE_START,a,href),0), L(\">)]",
+        "<a href=\"\t{0}\">");
+    assertParseTemplateResult(
+        "[L(<a href=\"&#32;), P((URL_ATTRIBUTE_START,a,href),0), L(\">)]",
+        "<a href=\"&#32;{0}\">");
+    assertParseTemplateResult(
+        "[L(<form action=\" ), P((URL_ATTRIBUTE_START,form,action),0), L(\">)]",
+        "<form action=\" {0}\">");
+  }
+
+  public void testParseTemplate_urlAttributeAfterSchemeOrNonSchemePrefix()
+      throws UnableToCompleteException {
+    assertParseTemplateResult(
+        "[L(<a href=\"http://), P((ATTRIBUTE_VALUE,a,href),0), L(\">)]",
+        "<a href=\"http://{0}\">");
+    assertParseTemplateResult(
+        "[L(<a href=\"/path/), P((ATTRIBUTE_VALUE,a,href),0), L(\">)]",
+        "<a href=\"/path/{0}\">");
+    assertParseTemplateResult(
+        "[L(<a href=\"?q=), P((ATTRIBUTE_VALUE,a,href),0), L(\">)]",
+        "<a href=\"?q={0}\">");
+    // A parameter can also complete a partially written scheme.
+    assertParseTemplateResult(
+        "[L(<a href=\"j), P((URL_ATTRIBUTE_START,a,href),0), L(\">)]",
+        "<a href=\"j{0}\">");
+    // A quote in the literal prefix is not the attribute delimiter.
+    assertParseTemplateResult(
+        "[L(<a href=\"'), P((URL_ATTRIBUTE_START,a,href),0), L('\">)]",
+        "<a href=\"'{0}'\">");
+  }
+
   private void assertParsingTemplateEndingInNonInnerHtmlContextFails(
       String template) {
     assertParseFails(

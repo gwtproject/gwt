@@ -30,6 +30,7 @@ import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * Makes the sax xml parser use the {@link ResourceOracle}.
@@ -39,16 +40,25 @@ import java.util.Set;
  * <code>http://dl.google.com/gwt/DTD/</code> (or one or two others), provides
  * the contents from a built in resource rather than allowing sax to make a
  * network request.
+ * <p>
+ * Unknown external entities fail closed: only the known DTD prefixes above
+ * and classpath-relative resources are resolved. Anything else (for example
+ * {@code file:} or {@code http:} urls, absolute paths, or protocol-relative
+ * urls) resolves to an empty source rather than being fetched by sax.
  */
 class GwtResourceEntityResolver implements EntityResolver {
-  private static final Set<String> EXTERNAL_PREFIXES = Collections.unmodifiableSet(Sets.create(new String[] {
-      "http://google-web-toolkit.googlecode.com/files/",
-      "http://dl.google.com/gwt/DTD/", "https://dl-ssl.google.com/gwt/DTD/"}));
+
+  private static final Set<String> EXTERNAL_PREFIXES = Collections.unmodifiableSet(Sets.create(
+      new String[] {"http://www.google.com/gwt/DTD/",
+          "http://google-web-toolkit.googlecode.com/files/",
+          "http://dl.google.com/gwt/DTD/", "https://dl-ssl.google.com/gwt/DTD/"}));
 
   private static final String RESOURCES = "com/google/gwt/uibinder/resources/";
 
-  private String pathBase;
+  private static final Pattern SCHEME_PATTERN =
+      Pattern.compile("^[A-Za-z][A-Za-z0-9+.-]*:.*$", Pattern.DOTALL);
 
+  private String pathBase;
   private final ResourceOracle resourceOracle;
   private final TreeLogger logger;
 
@@ -61,18 +71,16 @@ class GwtResourceEntityResolver implements EntityResolver {
 
   @Override
   public InputSource resolveEntity(String publicId, String systemId) {
-    String matchingPrefix = findMatchingPrefix(systemId);
-
     Resource resource = null;
-    if (matchingPrefix != null) {
-      resource =
-          resourceOracle.getResource(RESOURCES + systemId.substring(matchingPrefix.length()));
+    if (systemId != null) {
+      String matchingPrefix = findMatchingPrefix(systemId);
+      if (matchingPrefix != null) {
+        resource =
+            resourceOracle.getResource(RESOURCES + systemId.substring(matchingPrefix.length()));
+      } else if (isClasspathRelative(systemId)) {
+        resource = resourceOracle.getResource(pathBase + systemId);
+      }
     }
-
-    if (resource == null) {
-      resource = resourceOracle.getResource(pathBase + systemId);
-    }
-
     if (resource != null) {
       String content;
       try (InputStream is = resource.openContents()) {
@@ -86,10 +94,24 @@ class GwtResourceEntityResolver implements EntityResolver {
       inputSource.setSystemId(resource.getPath());
       return inputSource;
     }
+
     /*
-     * Let Sax find it on the interweb.
+     * Fail closed: returning null would let sax open the systemId itself,
+     * fetching unknown external entities over the network or from disk.
      */
-    return null;
+    return emptyInputSource(publicId);
+  }
+
+  private static InputSource emptyInputSource(String publicId) {
+    InputSource inputSource = new InputSource(new StringReader(""));
+    inputSource.setPublicId(publicId);
+    return inputSource;
+  }
+
+  private static boolean isClasspathRelative(String systemId) {
+    String trimmed = systemId.trim();
+    return !trimmed.startsWith("/") && !trimmed.startsWith("\\")
+        && !SCHEME_PATTERN.matcher(trimmed).matches();
   }
 
   private String findMatchingPrefix(String systemId) {

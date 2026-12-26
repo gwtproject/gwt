@@ -1,12 +1,12 @@
 /*
  * Copyright 2009 Google Inc.
- * 
+ *
  * Licensed under the Apache License, Version 2.0 (the "License"); you may not
  * use this file except in compliance with the License. You may obtain a copy of
  * the License at
- * 
+ *
  * http://www.apache.org/licenses/LICENSE-2.0
- * 
+ *
  * Unless required by applicable law or agreed to in writing, software
  * distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
  * WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
@@ -24,6 +24,8 @@ import junit.framework.TestCase;
 
 import org.xml.sax.InputSource;
 
+import java.io.IOException;
+
 /**
  * Test of GwtResourceEntityResolver.
  */
@@ -35,49 +37,63 @@ public class GwtResourceEntityResolverTest extends TestCase {
   private static final String SSL_VERSIONED_SYSTEM_ID = "https://dl-ssl.google.com/gwt/DTD/2.0.0/xhtml.ent";
   private static final String SSL_REDIRECT_SYSTEM_ID = "https://dl-ssl.google.com/gwt/DTD/xhtml.ent";
 
-  private static final Resource xhtmlEntResource = new MockResource(
-      "com/google/gwt/uibinder/resources/xhtml.ent") {
+  private static final Resource xhtmlEntResource = new MockResource("com/google/gwt/uibinder/resources/xhtml.ent") {
     @Override
     public CharSequence getContent() {
       return "";
     }
   };
-
   private MockResourceOracle oracle = new MockResourceOracle(xhtmlEntResource);
-
   private GwtResourceEntityResolver resolver = new GwtResourceEntityResolver(TreeLogger.NULL,
       oracle, "");
 
   public void testAlmostCorrectAndOnceWorked() {
-    doExpectNull(LEGACY_SYSTEM_ID.replace("files", "filesss"));
-    doExpectNull(VERSIONED_SYSTEM_ID.replace("DTD", "DTDdddd"));
-    doExpectNull(REDIRECT_SYSTEM_ID.replace("DTD", "DTDdddd"));
+    doExpectEmpty(LEGACY_SYSTEM_ID.replace("files", "filesss"));
+    doExpectEmpty(VERSIONED_SYSTEM_ID.replace("DTD", "DTDdddd"));
+    doExpectEmpty(REDIRECT_SYSTEM_ID.replace("DTD", "DTDdddd"));
   }
 
-  public void testNotOurProblem() {
-    doExpectNull("http://arbitrary");
+  public void testUnknownExternalEntitiesFailClosed() {
+    doExpectEmpty("http://arbitrary");
+    doExpectEmpty("https://evil.example/xhtml.ent");
+    doExpectEmpty("file:///etc/passwd");
+    doExpectEmpty("jar:file:///tmp/evil.jar!/xhtml.ent");
+    doExpectEmpty("//evil.example/xhtml.ent");
+    doExpectEmpty("/etc/passwd");
+    doExpectEmpty("\\\\evil.example\\xhtml.ent");
+    doExpectEmpty(null);
   }
 
   public void testHappy() {
     doGood(REDIRECT_SYSTEM_ID);
-    doGood(SSL_REDIRECT_SYSTEM_ID);
     doGood(LEGACY_SYSTEM_ID);
+    doGood(SSL_REDIRECT_SYSTEM_ID);
   }
 
-  public void testDrillThrough() {
-    doExpectNull(VERSIONED_SYSTEM_ID);
-    doExpectNull(SSL_VERSIONED_SYSTEM_ID);
+  public void testVersionedDtdFailsClosed() {
+    // We don't have the versioned xhtml.ent resource, and must not let sax
+    // fetch it from the network either.
+    doExpectEmpty(VERSIONED_SYSTEM_ID);
+    doExpectEmpty(SSL_VERSIONED_SYSTEM_ID);
   }
 
-  private void doExpectNull(String url) {
-    assertNull(resolver.resolveEntity(null, url));
-    assertNull(resolver.resolveEntity("meaningless", url));
+  private void doExpectEmpty(String systemId) {
+    InputSource result = resolver.resolveEntity(null, systemId);
+    assertNotNull("Expected empty InputSource for: " + systemId, result);
+    assertNotNull(result.getCharacterStream());
+    try {
+      assertEquals(-1, result.getCharacterStream().read());
+    } catch (IOException e) {
+      fail("Reading empty InputSource failed: " + e);
+    }
+    result = resolver.resolveEntity("meaningless", systemId);
+    assertNotNull(result);
+    assertEquals("meaningless", result.getPublicId());
   }
 
-  private void doGood(String url) {
-    String publicId = "some old public thing";
-    InputSource s = resolver.resolveEntity(publicId, url);
-    assertNotNull(s);
-    assertEquals(publicId, s.getPublicId());
+  private void doGood(String systemId) {
+    InputSource result = resolver.resolveEntity("some old public thing", systemId);
+    assertNotNull(result);
+    assertEquals("some old public thing", result.getPublicId());
   }
 }

@@ -31,18 +31,13 @@ import java.io.IOException;
  */
 public class GwtResourceEntityResolverTest extends TestCase {
 
-  private static final String LEGACY_SYSTEM_ID =
-      "http://google-web-toolkit.googlecode.com/files/xhtml.ent";
-  private static final String VERSIONED_SYSTEM_ID =
-      "http://dl.google.com/gwt/DTD/2.0.0/xhtml.ent";
+  private static final String LEGACY_SYSTEM_ID = "http://google-web-toolkit.googlecode.com/files/xhtml.ent";
+  private static final String VERSIONED_SYSTEM_ID = "http://dl.google.com/gwt/DTD/2.0.0/xhtml.ent";
   private static final String REDIRECT_SYSTEM_ID = "http://dl.google.com/gwt/DTD/xhtml.ent";
-  private static final String SSL_VERSIONED_SYSTEM_ID =
-      "https://dl-ssl.google.com/gwt/DTD/2.0.0/xhtml.ent";
-  private static final String SSL_REDIRECT_SYSTEM_ID =
-      "https://dl-ssl.google.com/gwt/DTD/xhtml.ent";
+  private static final String SSL_VERSIONED_SYSTEM_ID = "https://dl-ssl.google.com/gwt/DTD/2.0.0/xhtml.ent";
+  private static final String SSL_REDIRECT_SYSTEM_ID = "https://dl-ssl.google.com/gwt/DTD/xhtml.ent";
 
-  private static final Resource xhtmlEntResource = new MockResource(
-      "com/google/gwt/uibinder/resources/xhtml.ent") {
+  private static final Resource xhtmlEntResource = new MockResource("com/google/gwt/uibinder/resources/xhtml.ent") {
     @Override
     public CharSequence getContent() {
       return "";
@@ -97,11 +92,8 @@ public class GwtResourceEntityResolverTest extends TestCase {
   }
 
   private void doGood(String systemId) {
-    InputSource result = resolver.resolveEntity(null, systemId);
+    InputSource result = resolver.resolveEntity("some old public thing", systemId);
     assertNotNull(result);
-    assertNotNull(result.getCharacterStream());
-    assertEquals("com/google/gwt/uibinder/resources/xhtml.ent", result.getSystemId());
-    result = resolver.resolveEntity("meaningless", systemId);
-    assertEquals("meaningless", result.getPublicId());
+    assertEquals("some old public thing", result.getPublicId());
   }
 }

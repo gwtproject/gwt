@@ -48,10 +48,9 @@ import java.util.regex.Pattern;
  */
 class GwtResourceEntityResolver implements EntityResolver {
 
-  private static final Set<String> EXTERNAL_PREFIXES = Collections.unmodifiableSet(Sets.create(
-      new String[] {"http://www.google.com/gwt/DTD/",
-          "http://google-web-toolkit.googlecode.com/files/",
-          "http://dl.google.com/gwt/DTD/", "https://dl-ssl.google.com/gwt/DTD/"}));
+  private static final Set<String> EXTERNAL_PREFIXES = Collections.unmodifiableSet(Sets.create(new String[] {
+      "http://google-web-toolkit.googlecode.com/files/",
+      "http://dl.google.com/gwt/DTD/", "https://dl-ssl.google.com/gwt/DTD/"}));
 
   private static final String RESOURCES = "com/google/gwt/uibinder/resources/";
 
@@ -59,6 +58,7 @@ class GwtResourceEntityResolver implements EntityResolver {
       Pattern.compile("^[A-Za-z][A-Za-z0-9+.-]*:.*$", Pattern.DOTALL);
 
   private String pathBase;
+
   private final ResourceOracle resourceOracle;
   private final TreeLogger logger;
 

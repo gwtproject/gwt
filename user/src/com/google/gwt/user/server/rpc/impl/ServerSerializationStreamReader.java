@@ -587,7 +587,12 @@ public final class ServerSerializationStreamReader extends AbstractSerialization
       resolvedTypes = new DequeMap<TypeVariable<?>, Type>();
     }
 
-    return deserialize(typeSignature, expectedType, resolvedTypes);
+    enterDeserialization();
+    try {
+      return deserialize(typeSignature, expectedType, resolvedTypes);
+    } finally {
+      exitDeserialization();
+    }
   }
 
   @Override

@@ -383,9 +383,13 @@ public final class ClientSerializationStreamReader extends
   }
   
   @Override
-  public long readLong() {    
-    return Base64Utils.longFromBase64(
-        ((JsStringLiteral) decoder.getValues().get(--index)).getValue());
+  public long readLong() throws SerializationException {
+    try {
+      return Base64Utils.longFromBase64(
+          ((JsStringLiteral) decoder.getValues().get(--index)).getValue());
+    } catch (IllegalArgumentException e) {
+      throw new SerializationException(e.getMessage(), e);
+    }
   }
   
   @Override
@@ -395,7 +399,7 @@ public final class ClientSerializationStreamReader extends
   }
   
   @Override
-  public String readString() {
+  public String readString() throws SerializationException {
     return getString(readInt());
   }
 
@@ -410,8 +414,14 @@ public final class ClientSerializationStreamReader extends
   }
 
   @Override
-  protected String getString(int index) {
+  protected String getString(int index) throws SerializationException {
+    if (index == 0) {
+      return null;
+    }
     // index is 1-based
-    return index > 0 ? decoder.getStringTable().get(index - 1) : null;
-  }  
+    if (index < 0 || index > decoder.getStringTable().size()) {
+      throw new SerializationException("Invalid string table index: " + index);
+    }
+    return decoder.getStringTable().get(index - 1);
+  }
 }

@@ -2958,14 +2958,12 @@ public class RPCTypeCheckTest extends TestCase {
     boolean returned = false;
     try {
       // When an int appears in place of a string, the result will be the
-      // int value indexing the string table, which will result in
-      // an out of bounds exception if the index is out of bounds, or
-      // an incorrect string if the integer value is within range of the string
-      // table.
+      // int value indexing the string table, which will be rejected if the
+      // index is out of bounds, or result in an incorrect string if the
+      // integer value is within range of the string table.
       RPC.decodeRequest(generateIntSpoofingString());
       returned = true;
-    } catch (ArrayIndexOutOfBoundsException expected) {
-    } catch (AssertionError expected) {
+    } catch (IncompatibleRemoteServiceException expected) {
     }
     if (returned) {
       fail("RPC.decodeRequest should have thrown.");

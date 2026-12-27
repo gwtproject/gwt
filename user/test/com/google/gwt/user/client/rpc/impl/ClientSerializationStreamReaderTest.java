@@ -128,5 +128,43 @@ public class ClientSerializationStreamReaderTest extends TestCase {
 
     assertEquals(node1Builder.toString() + node2Builder.toString(), reader.readString());
   }
-}
 
+  public void testReadMalformed() throws SerializationException {
+    // String table index out of range.
+    assertMalformedReadString("[99,[\"one\"],0,"
+        + AbstractSerializationStream.SERIALIZATION_STREAM_VERSION + "]");
+    assertMalformedReadString("[-1,[\"one\"],0,"
+        + AbstractSerializationStream.SERIALIZATION_STREAM_VERSION + "]");
+
+    // Reference to an object that has not been decoded.
+    ClientSerializationStreamReader reader = new ClientSerializationStreamReader(null);
+    reader.prepareToRead("[-1,[\"one\"],0,"
+        + AbstractSerializationStream.SERIALIZATION_STREAM_VERSION + "]");
+    try {
+      reader.readObject();
+      fail("Expected SerializationException");
+    } catch (SerializationException expected) {
+    }
+
+    // Malformed base-64 long.
+    reader = new ClientSerializationStreamReader(null);
+    reader.prepareToRead("[\"\u00e9\",[\"one\"],0,"
+        + AbstractSerializationStream.SERIALIZATION_STREAM_VERSION + "]");
+    try {
+      reader.readLong();
+      fail("Expected SerializationException");
+    } catch (SerializationException expected) {
+    }
+  }
+
+  private static void assertMalformedReadString(String payload)
+      throws SerializationException {
+    ClientSerializationStreamReader reader = new ClientSerializationStreamReader(null);
+    reader.prepareToRead(payload);
+    try {
+      reader.readString();
+      fail("Expected SerializationException");
+    } catch (SerializationException expected) {
+    }
+  }
+}

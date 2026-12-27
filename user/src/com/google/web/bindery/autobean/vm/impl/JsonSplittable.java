@@ -39,7 +39,15 @@ public class JsonSplittable implements Splittable, HasSplittable {
     return new JsonSplittable(new JSONObject());
   }
 
+  /**
+   * Maximum nesting depth of objects/arrays in a single payload. The
+   * org.json parser recurses once per nesting level, so without a bound a
+   * small payload nested thousands of levels deep overflows the stack.
+   */
+  private static final int MAX_NESTING_DEPTH = 512;
+
   public static Splittable create(String payload) {
+    checkNestingDepth(payload);
     try {
       switch (payload.charAt(0)) {
         case '{':
@@ -70,6 +78,37 @@ public class JsonSplittable implements Splittable, HasSplittable {
       }
     } catch (JSONException e) {
       throw new RuntimeException("Could not parse payload", e);
+    }
+  }
+
+  /**
+   * Reject payloads nested deeper than {@link #MAX_NESTING_DEPTH} before
+   * handing them to the recursive org.json parser. Brackets inside string
+   * literals do not count.
+   */
+  private static void checkNestingDepth(String payload) {
+    int depth = 0;
+    boolean inString = false;
+    boolean escaped = false;
+    for (int i = 0; i < payload.length(); i++) {
+      char c = payload.charAt(i);
+      if (inString) {
+        if (escaped) {
+          escaped = false;
+        } else if (c == '\\') {
+          escaped = true;
+        } else if (c == '"') {
+          inString = false;
+        }
+      } else if (c == '"') {
+        inString = true;
+      } else if (c == '{' || c == '[') {
+        if (++depth > MAX_NESTING_DEPTH) {
+          throw new RuntimeException("Could not parse payload: nesting too deep");
+        }
+      } else if ((c == '}' || c == ']') && depth > 0) {
+        --depth;
+      }
     }
   }
 

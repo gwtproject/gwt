@@ -24,6 +24,7 @@ import com.google.gwt.user.client.rpc.RpcToken;
 import com.google.gwt.user.client.rpc.SerializableException;
 import com.google.gwt.user.client.rpc.SerializationException;
 import com.google.gwt.user.client.rpc.impl.AbstractSerializationStream;
+import com.google.gwt.user.server.rpc.impl.SerializabilityUtil;
 import com.google.gwt.user.server.rpc.impl.ServerSerializationStreamReader;
 import com.google.gwt.user.server.rpc.impl.TypeNameObfuscator;
 
@@ -31,6 +32,8 @@ import junit.framework.TestCase;
 
 import java.io.Serializable;
 import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
 
 /**
@@ -847,6 +850,70 @@ public class RPCTest extends TestCase {
         return 0;
       }
     }, A_method1, null);
+  }
+
+  @SuppressWarnings("rpc-validation")
+  private static interface NestedIF extends RemoteService {
+    void method1(Object value);
+  }
+
+  /**
+   * Builds a request calling {@code NestedIF.method1} with an ArrayList
+   * nested inside itself {@code depth} levels deep.
+   */
+  private static String nestedListRequest(int depth) {
+    String arrayListSignature = ArrayList.class.getName() + "/"
+        + SerializabilityUtil.getSerializationSignature(ArrayList.class,
+            RPC.getDefaultSerializationPolicy());
+    StringBuilder request = new StringBuilder();
+    request.append(AbstractSerializationStream.SERIALIZATION_STREAM_VERSION)
+        .append(RPC_SEPARATOR_CHAR) // version
+        .append("0").append(RPC_SEPARATOR_CHAR) // flags
+        .append("6").append(RPC_SEPARATOR_CHAR) // string table entry count
+        .append("moduleBaseURL").append(RPC_SEPARATOR_CHAR) // entry #1
+        .append("whitelistHashcode").append(RPC_SEPARATOR_CHAR) // entry #2
+        .append(NestedIF.class.getName()).append(RPC_SEPARATOR_CHAR) // entry #3
+        .append("method1").append(RPC_SEPARATOR_CHAR) // entry #4
+        .append(Object.class.getName()).append(RPC_SEPARATOR_CHAR) // entry #5
+        .append(arrayListSignature).append(RPC_SEPARATOR_CHAR) // entry #6
+        .append("1").append(RPC_SEPARATOR_CHAR) // module base URL
+        .append("2").append(RPC_SEPARATOR_CHAR) // whitelist hashcode
+        .append("3").append(RPC_SEPARATOR_CHAR) // interface name
+        .append("4").append(RPC_SEPARATOR_CHAR) // method name
+        .append("1").append(RPC_SEPARATOR_CHAR) // param count
+        .append("5").append(RPC_SEPARATOR_CHAR); // param type
+    for (int i = 0; i < depth - 1; i++) {
+      request.append("6").append(RPC_SEPARATOR_CHAR) // ArrayList
+          .append("1").append(RPC_SEPARATOR_CHAR); // one element
+    }
+    request.append("6").append(RPC_SEPARATOR_CHAR) // innermost ArrayList
+        .append("0").append(RPC_SEPARATOR_CHAR); // no elements
+    return request.toString();
+  }
+
+  public void testDecodeModeratelyNestedList() {
+    RPCRequest request = RPC.decodeRequest(nestedListRequest(100));
+    Object value = request.getParameters()[0];
+    int depth = 0;
+    while (value instanceof List && !((List<?>) value).isEmpty()) {
+      depth++;
+      value = ((List<?>) value).get(0);
+    }
+    assertEquals(99, depth);
+    assertTrue(value instanceof List);
+  }
+
+  /**
+   * A payload nested far deeper than any real request must be rejected
+   * with an exception, not overflow the stack while deserializing.
+   */
+  public void testDecodeDeeplyNestedList() {
+    try {
+      RPC.decodeRequest(nestedListRequest(600));
+      fail("Should have thrown an IncompatibleRemoteServiceException");
+    } catch (IncompatibleRemoteServiceException e) {
+      assertTrue(e.getMessage().contains("depth limit"));
+    }
   }
 
   public void testSerializationStreamDequote() throws SerializationException {

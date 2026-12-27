@@ -83,6 +83,35 @@ public abstract class AbstractSerializationStreamReader extends
 
   private ArrayList<Object> seenArray = new ArrayList<Object>();
 
+  /**
+   * Maximum nesting depth of objects in a single payload. Deserializing a
+   * nested object recurses once per level (for example a list containing a
+   * list containing a list), so without a bound a small payload nested
+   * thousands of levels deep overflows the stack. 512 is far deeper than
+   * real payloads nest, and shallow enough to stay well within a typical
+   * thread stack.
+   */
+  static final int MAX_DESERIALIZATION_DEPTH = 512;
+
+  private int deserializationDepth;
+
+  /**
+   * Record entry into the deserialization of a new object. Every recursive
+   * entry point ({@link #readObject()} here and the typed readObject in the
+   * server reader) calls this exactly once per new object; back-references
+   * and nulls do not recurse and are not counted.
+   */
+  protected final void enterDeserialization() throws SerializationException {
+    if (++deserializationDepth > MAX_DESERIALIZATION_DEPTH) {
+      --deserializationDepth;
+      throw new SerializationException("Deserialization depth limit exceeded");
+    }
+  }
+
+  protected final void exitDeserialization() {
+    --deserializationDepth;
+  }
+
  /**
   * Prepare to read the stream.
   *
@@ -90,6 +119,7 @@ public abstract class AbstractSerializationStreamReader extends
   */
   public void prepareToRead(String encoded) throws SerializationException {
     seenArray.clear();
+    deserializationDepth = 0;
 
     // Read the stream version number
     //
@@ -117,7 +147,12 @@ public abstract class AbstractSerializationStreamReader extends
       return null;
     }
 
-    return deserialize(typeSignature);
+    enterDeserialization();
+    try {
+      return deserialize(typeSignature);
+    } finally {
+      exitDeserialization();
+    }
   }
 
   /**

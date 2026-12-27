@@ -277,7 +277,7 @@ public final class RPC {
       String serviceMethodName = streamReader.readString();
 
       int paramCount = streamReader.readInt();
-      if (paramCount > streamReader.getNumberOfTokens()) {
+      if (paramCount < 0 || paramCount > streamReader.getNumberOfTokens()) {
         throw new IncompatibleRemoteServiceException("Invalid number of parameters");
       }
       Class<?>[] parameterTypes = new Class[paramCount];

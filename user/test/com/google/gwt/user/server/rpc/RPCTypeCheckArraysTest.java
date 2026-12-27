@@ -488,12 +488,10 @@ public class RPCTypeCheckArraysTest extends TestCase {
     Object decoded = null;
     try {
       decoded = RPC.decodeRequest(generateIntArraySpoofingInt());
-    } catch (ArrayIndexOutOfBoundsException ignored) {
-      // Expected to get here if assertions are disabled
-    } catch (AssertionError e) {
-      // Expected to get here if assertions are enabled
+    } catch (IncompatibleRemoteServiceException ignored) {
+      // Expected to get here
     }
-    assertNull("Expected ArrayIndexOutOfBoundsException or AssertionError from " +
+    assertNull("Expected IncompatibleRemoteServiceException from " +
         "testArraysSpoofingObjects (1)", decoded);
     try {
       RPCRequest result = RPC.decodeRequest(generateStringArraySpoofingString());
@@ -561,12 +559,10 @@ public class RPCTypeCheckArraysTest extends TestCase {
       // When the int array value is processed, it reads the integer value and tries to look
       // it up as a class string, only to run out of bounds in the string table.
       RPC.decodeRequest(generateIntSpoofingIntArray());
-    } catch (ArrayIndexOutOfBoundsException ignored) {
-      // Expected to get here when assertions are disabled
-    } catch (AssertionError ignored) {
-      // Expected to get here when assertions are enabled
+    } catch (IncompatibleRemoteServiceException ignored) {
+      // Expected to get here
     }
-    assertNull("Expected ArrayIndexOutOfBoundsException or AssertionError from " +
+    assertNull("Expected IncompatibleRemoteServiceException from " +
         "testPrimitiveSpoofingArray (1)", decoded);
 
     try {

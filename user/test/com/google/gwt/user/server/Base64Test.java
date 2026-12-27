@@ -35,6 +35,51 @@ public class Base64Test extends TestCase {
     }
   }
 
+  public void testInvalidBase64() {
+    // Length not a multiple of four.
+    assertInvalidFromBase64("A");
+    assertInvalidFromBase64("AA");
+    assertInvalidFromBase64("AAAAA");
+    // Characters outside the [A-Za-z0-9$_] alphabet, including ones
+    // above the range of the decoding table.
+    assertInvalidFromBase64("!!!!");
+    assertInvalidFromBase64("\u00e9AAA");
+    // Misplaced padding.
+    assertInvalidFromBase64("====");
+    assertInvalidFromBase64("A===");
+    assertInvalidFromBase64("AA=A");
+
+    assertInvalidLongFromBase64(null);
+    assertInvalidLongFromBase64("");
+    assertInvalidLongFromBase64("!");
+    assertInvalidLongFromBase64("\u00e9");
+    // A long needs at most 11 base-64 characters.
+    assertInvalidLongFromBase64("AAAAAAAAAAAA");
+  }
+
+  public void testLongBase64RoundTrip() {
+    long[] values = {0L, 1L, -1L, Long.MIN_VALUE, Long.MAX_VALUE, 0xFEDCBA9876543210L};
+    for (long value : values) {
+      assertEquals(value, Base64Utils.longFromBase64(Base64Utils.toBase64(value)));
+    }
+  }
+
+  private static void assertInvalidFromBase64(String data) {
+    try {
+      Base64Utils.fromBase64(data);
+      fail("Expected IllegalArgumentException for: " + data);
+    } catch (IllegalArgumentException expected) {
+    }
+  }
+
+  private static void assertInvalidLongFromBase64(String value) {
+    try {
+      Base64Utils.longFromBase64(value);
+      fail("Expected IllegalArgumentException for: " + value);
+    } catch (IllegalArgumentException expected) {
+    }
+  }
+
   private static void base64RoundTrip(java.util.Random r) {
     int len = r.nextInt(10);
     byte[] b1 = new byte[len];

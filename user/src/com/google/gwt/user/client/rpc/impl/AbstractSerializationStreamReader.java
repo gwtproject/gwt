@@ -106,8 +106,7 @@ public abstract class AbstractSerializationStreamReader extends
 
     if (token < 0) {
       // Negative means a previous object
-      // Transform negative 1-based to 0-based.
-      return seenArray.get(-(token + 1));
+      return getDecodedObject(-token);
     }
 
     // Positive means a new object
@@ -137,8 +136,12 @@ public abstract class AbstractSerializationStreamReader extends
    * 
    * @return the object stored in the seen array at index - 1
    */
-  protected final Object getDecodedObject(int index) {
-    // index is 1-based
+  protected final Object getDecodedObject(int index) throws SerializationException {
+    // index is 1-based; a malformed stream can contain any value here,
+    // including Integer.MIN_VALUE, whose negation overflows back to itself.
+    if (index < 1 || index > seenArray.size()) {
+      throw new SerializationException("Invalid object reference: " + index);
+    }
     return seenArray.get(index - 1);
   }
 
@@ -148,7 +151,7 @@ public abstract class AbstractSerializationStreamReader extends
    * @param index the index of the string to get
    * @return the string
    */
-  protected abstract String getString(int index);
+  protected abstract String getString(int index) throws SerializationException;
 
   /**
    * Set an object in the seen list.

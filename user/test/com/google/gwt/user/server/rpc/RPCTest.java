@@ -24,6 +24,8 @@ import com.google.gwt.user.client.rpc.RpcToken;
 import com.google.gwt.user.client.rpc.SerializableException;
 import com.google.gwt.user.client.rpc.SerializationException;
 import com.google.gwt.user.client.rpc.impl.AbstractSerializationStream;
+import com.google.gwt.user.server.rpc.impl.LegacySerializationPolicy;
+import com.google.gwt.user.server.rpc.impl.SerializabilityUtil;
 import com.google.gwt.user.server.rpc.impl.ServerSerializationStreamReader;
 import com.google.gwt.user.server.rpc.impl.TypeNameObfuscator;
 
@@ -847,6 +849,71 @@ public class RPCTest extends TestCase {
         return 0;
       }
     }, A_method1, null);
+  }
+
+  public enum Colour implements IsSerializable {
+    RED, GREEN
+  }
+
+  @SuppressWarnings("rpc-validation")
+  private static interface E extends RemoteService {
+    void method(Colour colour);
+  }
+
+  private static String colourRequest(String valueTokens) {
+    return ""
+        + AbstractSerializationStream.SERIALIZATION_STREAM_VERSION
+        + RPC_SEPARATOR_CHAR + // version
+        "0" + RPC_SEPARATOR_CHAR + // flags
+        "6" + RPC_SEPARATOR_CHAR + // string table entry count
+        E.class.getName() + RPC_SEPARATOR_CHAR + // string table entry #1
+        "method" + RPC_SEPARATOR_CHAR + // string table entry #2
+        "moduleBaseURL" + RPC_SEPARATOR_CHAR + // string table entry #3
+        "whitelistHashcode" + RPC_SEPARATOR_CHAR + // string table entry #4
+        Colour.class.getName() + RPC_SEPARATOR_CHAR + // string table entry #5
+        Colour.class.getName() + "/"
+        + SerializabilityUtil.getSerializationSignature(Colour.class,
+            LegacySerializationPolicy.getInstance())
+        + RPC_SEPARATOR_CHAR + // string table entry #6
+        "3" + RPC_SEPARATOR_CHAR + // module base URL
+        "4" + RPC_SEPARATOR_CHAR + // whitelist hashcode
+        "1" + RPC_SEPARATOR_CHAR + // interface name
+        "2" + RPC_SEPARATOR_CHAR + // method name
+        "1" + RPC_SEPARATOR_CHAR + // param count
+        "5" + RPC_SEPARATOR_CHAR + // param type
+        valueTokens;
+  }
+
+  private static void assertIncompatible(String request) {
+    try {
+      RPC.decodeRequest(request);
+      fail("Expected IncompatibleRemoteServiceException");
+    } catch (IncompatibleRemoteServiceException expected) {
+    }
+  }
+
+  /**
+   * Malformed counts, indices and references must be rejected with
+   * {@link IncompatibleRemoteServiceException}, not leak unchecked
+   * exceptions (or be silently accepted) when assertions are disabled.
+   */
+  public void testDecodeMalformedRequest() {
+    // Negative parameter count.
+    assertIncompatible(VALID_ENCODED_REQUEST.replace("1|2|0|", "1|2|-1|"));
+    // String table index out of range.
+    assertIncompatible(VALID_ENCODED_REQUEST.replace("1|2|0|", "99|2|0|"));
+    assertIncompatible(VALID_ENCODED_REQUEST.replace("1|2|0|", "-1|2|0|"));
+    // Enum ordinal out of range.
+    RPC.decodeRequest(colourRequest("6" + RPC_SEPARATOR_CHAR + "1" + RPC_SEPARATOR_CHAR));
+    assertIncompatible(colourRequest("6" + RPC_SEPARATOR_CHAR + "99" + RPC_SEPARATOR_CHAR));
+    assertIncompatible(colourRequest("6" + RPC_SEPARATOR_CHAR + "-1" + RPC_SEPARATOR_CHAR));
+    // Reference to an object that has not been decoded.
+    assertIncompatible(colourRequest("-1" + RPC_SEPARATOR_CHAR));
+    assertIncompatible(colourRequest("-2147483648" + RPC_SEPARATOR_CHAR));
+    // Malformed base-64 long: empty, invalid character, too long.
+    assertIncompatible(VALID_V6_ENCODED_REQUEST.replace("P7cuph2VDIQ", ""));
+    assertIncompatible(VALID_V6_ENCODED_REQUEST.replace("P7cuph2VDIQ", "\u00e9"));
+    assertIncompatible(VALID_V6_ENCODED_REQUEST.replace("P7cuph2VDIQ", "AAAAAAAAAAAA"));
   }
 
   public void testSerializationStreamDequote() throws SerializationException {

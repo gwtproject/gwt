@@ -117,6 +117,9 @@ public abstract class AbstractSerializationStream {
    * Keep this synchronized with the version in Base64Utils.
    */
   static long longFromBase64(String value) {
+    if (value == null || value.length() == 0 || value.length() > 11) {
+      throw new IllegalArgumentException("Invalid base-64 long");
+    }
     int pos = 0;
     long longVal = base64Value(value.charAt(pos++));
     int len = value.length();
@@ -177,13 +180,11 @@ public abstract class AbstractSerializationStream {
     return haveNonZero;
   }
 
-  // Assume digit is one of [A-Za-z0-9$_]
   private static int base64Value(char digit) {
     if (digit >= 'A' && digit <= 'Z') {
       return digit - 'A';
     }
-    // No need to check digit <= 'z'
-    if (digit >= 'a') {
+    if (digit >= 'a' && digit <= 'z') {
       return digit - 'a' + 26;
     }
     if (digit >= '0' && digit <= '9') {
@@ -192,8 +193,10 @@ public abstract class AbstractSerializationStream {
     if (digit == '$') {
       return 62;
     }
-    // digit == '_'
-    return 63;
+    if (digit == '_') {
+      return 63;
+    }
+    throw new IllegalArgumentException("Invalid base-64 character: " + (int) digit);
   }
 
 }

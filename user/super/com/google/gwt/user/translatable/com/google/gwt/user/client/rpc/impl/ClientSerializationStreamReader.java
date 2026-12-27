@@ -118,7 +118,7 @@ public final class ClientSerializationStreamReader extends
     return this.@com.google.gwt.user.client.rpc.impl.ClientSerializationStreamReader::results[--this.@com.google.gwt.user.client.rpc.impl.ClientSerializationStreamReader::index];
   }-*/;
 
-  public String readString() {
+  public String readString() throws SerializationException {
     return getString(readInt());
   }
 
@@ -133,9 +133,19 @@ public final class ClientSerializationStreamReader extends
   }
 
   @Override
-  protected native String getString(int index) /*-{
+  protected String getString(int index) throws SerializationException {
+    if (index == 0) {
+      return null;
+    }
     // index is 1-based
-    return index > 0 ? this.@com.google.gwt.user.client.rpc.impl.ClientSerializationStreamReader::stringTable[index - 1] : null;
+    if (index < 0 || stringTable == null || index > getLength(stringTable)) {
+      throw new SerializationException("Invalid string table index: " + index);
+    }
+    return getStringTableEntry(index - 1);
+  }
+
+  private native String getStringTableEntry(int index) /*-{
+    return this.@com.google.gwt.user.client.rpc.impl.ClientSerializationStreamReader::stringTable[index];
   }-*/;
 
   private native JavaScriptObject readJavaScriptObject() /*-{

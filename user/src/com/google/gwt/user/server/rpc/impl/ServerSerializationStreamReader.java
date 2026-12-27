@@ -555,7 +555,11 @@ public final class ServerSerializationStreamReader extends AbstractSerialization
     if (getVersion() == SERIALIZATION_STREAM_MIN_VERSION) {
       return (long) readDouble() + (long) readDouble();
     } else {
-      return Base64Utils.longFromBase64(extract());
+      try {
+        return Base64Utils.longFromBase64(extract());
+      } catch (IllegalArgumentException e) {
+        throw new SerializationException(e.getMessage(), e);
+      }
     }
   }
 
@@ -718,13 +722,14 @@ public final class ServerSerializationStreamReader extends AbstractSerialization
   }
 
   @Override
-  protected String getString(int index) {
+  protected String getString(int index) throws SerializationException {
     if (index == 0) {
       return null;
     }
     // index is 1-based
-    assert (index > 0);
-    assert (index <= stringTable.length);
+    if (index < 0 || stringTable == null || index > stringTable.length) {
+      throw new SerializationException("Invalid string table index: " + index);
+    }
     return stringTable[index - 1];
   }
 
@@ -1100,7 +1105,9 @@ public final class ServerSerializationStreamReader extends AbstractSerialization
     } else if (instanceClass.isEnum()) {
       Enum<?>[] enumConstants = (Enum[]) instanceClass.getEnumConstants();
       int ordinal = readInt();
-      assert (ordinal >= 0 && ordinal < enumConstants.length);
+      if (ordinal < 0 || ordinal >= enumConstants.length) {
+        throw new SerializationException("Invalid enum ordinal: " + ordinal);
+      }
       return enumConstants[ordinal];
     } else {
       Constructor<?> constructor = instanceClass.getDeclaredConstructor();

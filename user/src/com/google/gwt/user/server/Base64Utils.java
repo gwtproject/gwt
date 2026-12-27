@@ -64,7 +64,9 @@ public class Base64Utils {
     }
 
     int len = data.length();
-    assert (len % 4) == 0;
+    if ((len % 4) != 0) {
+      throw new IllegalArgumentException("Invalid base-64 length: " + len);
+    }
 
     if (len == 0) {
       return new byte[0];
@@ -72,6 +74,19 @@ public class Base64Utils {
 
     char[] chars = new char[len];
     data.getChars(0, len, chars, 0);
+
+    for (int i = 0; i < len; i++) {
+      char c = chars[i];
+      if (c == '=') {
+        // Padding is only allowed in the last two positions, and a pad
+        // character in the second-to-last position must be followed by one.
+        if (i < len - 2 || (i == len - 2 && chars[len - 1] != '=')) {
+          throw new IllegalArgumentException("Invalid base-64 padding at index: " + i);
+        }
+      } else {
+        base64Value(c);
+      }
+    }
 
     int olen = 3 * (len / 4);
     if (chars[len - 2] == '=') {
@@ -110,14 +125,25 @@ public class Base64Utils {
    * Decode a base64 string into a long value.
    */
   public static long longFromBase64(String value) {
+    if (value == null || value.length() == 0 || value.length() > 11) {
+      throw new IllegalArgumentException("Invalid base-64 long");
+    }
     int pos = 0;
-    long longVal = base64Values[value.charAt(pos++)];
+    long longVal = base64Value(value.charAt(pos++));
     int len = value.length();
     while (pos < len) {
       longVal <<= 6;
-      longVal |= base64Values[value.charAt(pos++)];
+      longVal |= base64Value(value.charAt(pos++));
     }
     return longVal;
+  }
+
+  private static int base64Value(char c) {
+    if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
+        || (c >= '0' && c <= '9') || c == '$' || c == '_') {
+      return base64Values[c];
+    }
+    throw new IllegalArgumentException("Invalid base-64 character: " + (int) c);
   }
 
   /**

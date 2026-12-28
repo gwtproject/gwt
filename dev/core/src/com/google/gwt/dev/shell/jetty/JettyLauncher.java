@@ -773,7 +773,7 @@ public class JettyLauncher extends ServletContainerLauncher {
     try {
       // Doesn't matter that this JAR doesn't exist - just as long as
       // the URL is well-formed
-      URL url = new URL("jar:file://dummy.jar!/");
+      URL url = new URL("jar:file:/dummy.jar!/");
       URLConnection uConn = url.openConnection();
       uConn.setDefaultUseCaches(false);
     } catch (MalformedURLException e) {

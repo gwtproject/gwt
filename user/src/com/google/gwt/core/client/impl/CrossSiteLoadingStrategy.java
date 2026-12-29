@@ -31,6 +31,7 @@ import com.google.gwt.core.client.impl.AsyncFragmentLoader.LoadingStrategy;
  * expected to invoke __gwtModuleFunction.runAsyncCallback123 with the code to
  * be installed.
  */
+@Deprecated
 public class CrossSiteLoadingStrategy implements LoadingStrategy {
   /**
    * A trivial JavaScript map from ints to ints.

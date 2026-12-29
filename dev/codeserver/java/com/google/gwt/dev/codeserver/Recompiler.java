@@ -20,8 +20,8 @@ import com.google.gwt.core.ext.TreeLogger;
 import com.google.gwt.core.ext.TreeLogger.Type;
 import com.google.gwt.core.ext.UnableToCompleteException;
 import com.google.gwt.core.ext.linker.impl.PropertiesUtil;
-import com.google.gwt.core.linker.CrossSiteIframeLinker;
 import com.google.gwt.core.linker.IFrameLinker;
+import com.google.gwt.core.linker.SupportsSuperDevMode;
 import com.google.gwt.dev.Compiler;
 import com.google.gwt.dev.CompilerContext;
 import com.google.gwt.dev.CompilerOptions;
@@ -461,16 +461,17 @@ public class Recompiler {
     // A snapshot of the module's configuration before we modified it.
     ConfigurationProperties config = new ConfigurationProperties(moduleDef);
 
-    // We need a cross-site linker. Automatically replace the default linker.
+    // Replace the legacy iframe linker with xsiframe.
     if (IFrameLinker.class.isAssignableFrom(moduleDef.getActivePrimaryLinker())) {
       moduleDef.addLinker("xsiframe");
     }
 
     // Check that we have a compatible linker.
     Class<? extends Linker> linker = moduleDef.getActivePrimaryLinker();
-    if (!CrossSiteIframeLinker.class.isAssignableFrom(linker)) {
+    if (!SupportsSuperDevMode.class.isAssignableFrom(linker)) {
       logger.log(TreeLogger.ERROR,
-          "linkers other than CrossSiteIFrameLinker aren't supported. Found: " + linker.getName());
+              "linkers that don't implement SupportsSuperDevMode can't be used. Found: " +
+                      linker.getName());
       throw new UnableToCompleteException();
     }
 
@@ -479,40 +480,26 @@ public class Recompiler {
       logger.log(TreeLogger.WARN, "Deactivated PrecompressLinker");
     }
 
-    // Print a nice error if the superdevmode hook isn't present
-    if (config.getStrings("devModeRedirectEnabled").isEmpty()) {
-      throw new RuntimeException("devModeRedirectEnabled isn't set for module: " +
-          moduleDef.getName());
-    }
-
-    // Disable the redirect hook here to make sure we don't have an infinite loop.
-    // (There is another check in the JavaScript, but just in case.)
-    overrideConfig(moduleDef, "devModeRedirectEnabled", "false");
-
-    // Turn off "installCode" if it's on because it makes debugging harder.
-    // (If it's already off, don't change anything.)
-    if (config.getBoolean("installCode", true)) {
-      overrideConfig(moduleDef, "installCode", "false");
-      // Make sure installScriptJs is set to the default for compiling without installCode.
-      overrideConfig(moduleDef, "installScriptJs",
-          "com/google/gwt/core/ext/linker/impl/installScriptDirect.js");
-    }
-
-    // override computeScriptBase.js to enable the "Compile" button
-    overrideConfig(moduleDef, "computeScriptBaseJs",
-        "com/google/gwt/dev/codeserver/computeScriptBase.js");
-    // Fix bug with SDM and Chrome 24+ where //@ sourceURL directives cause X-SourceMap header to be ignored
-    // Frustratingly, Chrome won't canonicalize a relative URL
-    overrideConfig(moduleDef, "includeSourceMapUrl", "http://" + serverPrefix +
+    // Fix bug with SDM and Chrome 24+ where //@ sourceURL directives cause X-SourceMap header to be
+    // ignored. Frustratingly, Chrome won't canonicalize a relative URL
+    // TODO validate that this is still broken
+    maybeOverrideConfig(moduleDef, "includeSourceMapUrl", "http://" + serverPrefix +
         SourceHandler.sourceMapLocationTemplate(moduleDef.getName()));
 
     // If present, set some config properties back to defaults.
     // (Needed for Google's server-side linker.)
-    maybeOverrideConfig(moduleDef, "includeBootstrapInPrimaryFragment", "false");
-    maybeOverrideConfig(moduleDef, "permutationsJs",
+    boolean includeBootstrapOverridden =
+            maybeOverrideConfig(moduleDef, "includeBootstrapInPrimaryFragment", "false");
+    boolean permutationJsOverridden =
+            maybeOverrideConfig(moduleDef, "permutationsJs",
         "com/google/gwt/core/ext/linker/impl/permutations.js");
-    maybeOverrideConfig(moduleDef, "propertiesJs",
+    boolean propertiesJs = maybeOverrideConfig(moduleDef, "propertiesJs",
         "com/google/gwt/core/ext/linker/impl/properties.js");
+    if (includeBootstrapOverridden || permutationJsOverridden || propertiesJs) {
+      logger.log(TreeLogger.WARN, "Some config properties were overridden for Super Dev Mode. " +
+              "These should instead be configured in the linker itself, in the future they " +
+              "won't be set by the Recompiler.");
+    }
 
     if (options.isIncrementalCompileEnabled()) {
       // CSSResourceGenerator needs to produce stable, unique naming for its input.

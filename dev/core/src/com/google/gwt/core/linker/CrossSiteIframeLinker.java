@@ -53,7 +53,7 @@ import java.util.SortedSet;
  */
 @LinkerOrder(Order.PRIMARY)
 @Shardable
-public class CrossSiteIframeLinker extends SelectionScriptLinker {
+public class CrossSiteIframeLinker extends SelectionScriptLinker implements SupportsSuperDevMode {
   /**
    * A configuration property that can be used to have the linker ignore the
    * script tags in gwt.xml rather than fail to compile if they are present.
@@ -215,6 +215,10 @@ public class CrossSiteIframeLinker extends SelectionScriptLinker {
    * @param context a LinkerContext
    */
   protected String getJsComputeScriptBase(LinkerContext context) {
+    if (isSuperDevModeEnabled(context)) {
+      return "com/google/gwt/dev/codeserver/computeScriptBase.js";
+    }
+
     return getStringConfigurationProperty(context, "computeScriptBaseJs",
         "com/google/gwt/core/ext/linker/impl/computeScriptBase.js");
   }
@@ -236,6 +240,11 @@ public class CrossSiteIframeLinker extends SelectionScriptLinker {
   protected String getJsDevModeRedirectHook(LinkerContext context) {
     if (shouldUseSelfForWindowAndDocument(context)) {
       // Probably a Web Worker. Super Dev Mode isn't supported.
+      return "";
+    }
+
+    // Disable the redirect hook to ensure we don't load in an infinite loop
+    if (isSuperDevModeEnabled(context)) {
       return "";
     }
 
@@ -310,7 +319,19 @@ public class CrossSiteIframeLinker extends SelectionScriptLinker {
     if (shouldInstallCode(context)) {
       defaultScript = "com/google/gwt/core/ext/linker/impl/installScriptEarlyDownload.js";
     }
+    if (isSuperDevModeEnabled(context)) {
+      defaultScript = "com/google/gwt/core/ext/linker/impl/installScriptDirect.js";
+    }
     return getStringConfigurationProperty(context, "installScriptJs", defaultScript);
+  }
+
+  private boolean isSuperDevModeEnabled(LinkerContext context) {
+    // "superdevmode" is defined in Core, so it will always be present
+    return context.getProperties().stream()
+        .filter(p -> p.getName().equals("superdevmode"))
+        .findFirst()
+        .map(p -> p.getPossibleValues().first().equals("on"))
+        .orElse(false);
   }
 
   /**
@@ -641,8 +662,13 @@ public class CrossSiteIframeLinker extends SelectionScriptLinker {
    * If set to false, a &lt;script&gt; tag pointing to the js file is added
    * directly to the iframe. Otherwise, GWT downloads the JavaScript code
    * as a list of strings and then adds it to the iframe.
+   * <p>
+   * Always returns false if Super Dev Mode is enabled, to ensure easier debugging.
    */
   protected boolean shouldInstallCode(LinkerContext context) {
+    if (isSuperDevModeEnabled(context)) {
+      return false;
+    }
     return getBooleanConfigurationProperty(context, "installCode", context.isOutputCompact());
   }
 

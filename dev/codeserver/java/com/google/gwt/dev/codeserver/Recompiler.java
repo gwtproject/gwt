@@ -20,7 +20,6 @@ import com.google.gwt.core.ext.TreeLogger;
 import com.google.gwt.core.ext.TreeLogger.Type;
 import com.google.gwt.core.ext.UnableToCompleteException;
 import com.google.gwt.core.ext.linker.impl.PropertiesUtil;
-import com.google.gwt.core.linker.CrossSiteIframeLinker;
 import com.google.gwt.core.linker.IFrameLinker;
 import com.google.gwt.core.linker.SupportsSuperDevMode;
 import com.google.gwt.dev.Compiler;
@@ -462,7 +461,7 @@ public class Recompiler {
     // A snapshot of the module's configuration before we modified it.
     ConfigurationProperties config = new ConfigurationProperties(moduleDef);
 
-    // We need a cross-site linker. Automatically replace the default linker.
+    // Replace the legacy iframe linker with xsiframe.
     if (IFrameLinker.class.isAssignableFrom(moduleDef.getActivePrimaryLinker())) {
       moduleDef.addLinker("xsiframe");
     }
@@ -471,7 +470,8 @@ public class Recompiler {
     Class<? extends Linker> linker = moduleDef.getActivePrimaryLinker();
     if (!SupportsSuperDevMode.class.isAssignableFrom(linker)) {
       logger.log(TreeLogger.ERROR,
-          "linkers that don't implement SupportsSuperDevMode can't be used. Found: " + linker.getName());
+              "linkers that don't implement SupportsSuperDevMode can't be used. Found: " +
+                      linker.getName());
       throw new UnableToCompleteException();
     }
 
@@ -480,8 +480,8 @@ public class Recompiler {
       logger.log(TreeLogger.WARN, "Deactivated PrecompressLinker");
     }
 
-    // Fix bug with SDM and Chrome 24+ where //@ sourceURL directives cause X-SourceMap header to be ignored
-    // Frustratingly, Chrome won't canonicalize a relative URL
+    // Fix bug with SDM and Chrome 24+ where //@ sourceURL directives cause X-SourceMap header to be
+    // ignored. Frustratingly, Chrome won't canonicalize a relative URL
     // TODO validate that this is still broken
     maybeOverrideConfig(moduleDef, "includeSourceMapUrl", "http://" + serverPrefix +
         SourceHandler.sourceMapLocationTemplate(moduleDef.getName()));
@@ -496,8 +496,9 @@ public class Recompiler {
     boolean propertiesJs = maybeOverrideConfig(moduleDef, "propertiesJs",
         "com/google/gwt/core/ext/linker/impl/properties.js");
     if (includeBootstrapOverridden || permutationJsOverridden || propertiesJs) {
-      logger.log(TreeLogger.WARN, "Some config properties were overridden for Super Dev Mode. These should " +
-              "instead be configured in the linker itself, in the future they won't be set by the Recompiler.");
+      logger.log(TreeLogger.WARN, "Some config properties were overridden for Super Dev Mode. " +
+              "These should instead be configured in the linker itself, in the future they " +
+              "won't be set by the Recompiler.");
     }
 
     if (options.isIncrementalCompileEnabled()) {

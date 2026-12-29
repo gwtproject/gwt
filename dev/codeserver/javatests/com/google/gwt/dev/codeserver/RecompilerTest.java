@@ -19,10 +19,10 @@ import com.google.gwt.core.ext.Linker;
 import com.google.gwt.core.ext.TreeLogger;
 import com.google.gwt.core.ext.UnableToCompleteException;
 import com.google.gwt.core.ext.linker.Shardable;
-import com.google.gwt.core.linker.SupportsSuperDevMode;
 import com.google.gwt.core.linker.DirectInstallLinker;
 import com.google.gwt.core.linker.IFrameLinker;
 import com.google.gwt.core.linker.SingleScriptLinker;
+import com.google.gwt.core.linker.SupportsSuperDevMode;
 import com.google.gwt.dev.MinimalRebuildCacheManager;
 import com.google.gwt.dev.codeserver.Job.Result;
 import com.google.gwt.dev.javac.UnitCache;
@@ -50,7 +50,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Tests for {@link Recompiler}
+ * Tests for {@link Recompiler}.
  */
 public class RecompilerTest extends TestCase {
 

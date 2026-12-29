@@ -16,7 +16,11 @@
 package com.google.gwt.core.linker;
 
 /**
- * Indicates that a {@link com.google.gwt.core.ext.Linker} supports super dev mode.
+ * Marks a primary linker as compatible with Super Dev Mode.
+ *
+ * <p>The code server trusts this declaration. The linker must support loading the compiled
+ * application from the code server and respect the {@code devModeRedirectEnabled} setting
+ * to avoid redirecting back to the code server.
  */
 public interface SupportsSuperDevMode {
 }

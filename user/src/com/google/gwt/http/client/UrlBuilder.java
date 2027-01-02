@@ -54,7 +54,7 @@ public class UrlBuilder {
 
     // http://www.google.com
     if (host != null) {
-      url.append(URL.encode(host));
+      url.append(URL.encode(host).replace("@", "%40").replace("/", "%2F").replace("?", "%3F").replace("#", "%23"));
     }
 
     // http://www.google.com:80
